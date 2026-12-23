@@ -1,0 +1,455 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Centralized Backend Architecture)
+// ===============================================================
+//
+// This security rules file enforces a centralized catalog model:
+//   - One shared/private central catalog at books/{bookId}
+//   - Strict per-user isolation under users/{uid} for profile,
+//     personal library/progress, reading history, and annotations
+//   - Read-only central configuration at app_config/{docId}
+//
+// Collection: books/{bookId}
+// Document ID: client-generated UUID or Firestore auto ID
+// Fields (all required; nullable fields must be explicit null):
+//   - title: string (1..500 chars)
+//   - author: string (0..300 chars)
+//   - format: "epub" | "pdf" (immutable on update)
+//   - language: string (0..32 chars) | null
+//   - sha256: string (64 hex chars, immutable on update)
+//   - fileSizeBytes: number (> 0 and <= 104857600, 100 MB, immutable on update)
+//   - storagePath: string (starts with "books/", <= 300 chars, no traversal, immutable on update)
+//   - coverPath: string (starts with "covers/", <= 300 chars, no traversal) | null
+//   - uploadStatus: "uploading" | "ready" | "failed" (cannot regress ready -> uploading)
+//   - uploadedBy: string (1..128 chars; must equal request.auth.uid on create, immutable on update)
+//   - visibility: "shared" | "private"
+//   - createdAt: timestamp (immutable on update)
+//   - updatedAt: timestamp (>= createdAt)
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID
+// Fields (all required; contains PII — strictly owner-only):
+//   - displayName: string (0..120 chars)
+//   - email: string (0..254 chars; empty or valid email format)
+//   - preferences: map (exact keys):
+//       - theme: "light" | "sepia" | "dark" | "oled"
+//       - fontFamily: "publisher" | "serif" | "sans" | "dyslexic"
+//       - fontSize: number (12..36)
+//       - lineHeight: number (1.0..2.5)
+//       - marginHorizontal: number (0..160)
+//       - flowMode: "paginated" | "scrolled"
+//       - spreadMode: "auto" | "single" | "double"
+//       - pageFlip: bool
+//   - updatedAt: timestamp
+//
+// Collection: users/{uid}/library/{bookId}
+// Document ID: matches central catalog {bookId}
+// Fields (all required; nullable fields must be explicit null):
+//   - bookId: string (1..128 chars, must equal {bookId}, immutable on update)
+//   - status: "unread" | "reading" | "finished"
+//   - progress: map (exact keys):
+//       - cfi: string (0..1000 chars) | null
+//       - page: number (1..1000000) | null
+//       - fraction: number (0..1)
+//       - chapterTitle: string (0..500 chars) | null
+//       - updatedAt: timestamp
+//       - deviceId: string (1..100 chars)
+//   - collectionIds: list (size <= 50; element 0 checked as string 1..128 chars if non-empty)
+//   - addedAt: timestamp (immutable on update)
+//   - lastOpenedAt: timestamp | null
+//   - updatedAt: timestamp
+//
+// Collection: users/{uid}/history/{historyId}
+// Document ID: client-generated UUID or Firestore auto ID
+// Fields (all required; nullable fields must be explicit null):
+//   - bookId: string (1..128 chars, immutable on update)
+//   - bookTitle: string (1..500 chars)
+//   - bookAuthor: string (0..300 chars)
+//   - coverPath: string (starts with "covers/", <= 300 chars, no traversal) | null
+//   - deviceId: string (1..100 chars, immutable on update)
+//   - deviceLabel: string (1..120 chars)
+//   - chapterTitle: string (0..500 chars) | null
+//   - fraction: number (0..1)
+//   - durationSeconds: number (0..86400)
+//   - openedAt: timestamp (immutable on update)
+//   - lastActiveAt: timestamp (>= openedAt)
+//
+// Collection: users/{uid}/library/{bookId}/annotations/{annotationId}
+// Document ID: client-generated UUID or Firestore auto ID
+// Fields (all required; nullable fields must be explicit null):
+//   - type: "highlight" | "bookmark" (immutable on update)
+//   - color: "yellow" | "green" | "blue" | "pink" | null
+//   - cfi: string (0..1000 chars)
+//   - page: number (1..1000000) | null
+//   - excerpt: string (0..5000 chars)
+//   - note: string (0..10000 chars)
+//   - chapterTitle: string (0..500 chars) | null
+//   - createdAt: timestamp (immutable on update)
+//   - updatedAt: timestamp (>= createdAt)
+//
+// Collection: app_config/{docId}
+// Access: read-only for authenticated users; all client writes denied.
+// Assumption: contains non-sensitive application configuration only (no PII or secrets).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path {uid}
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Check if the authenticated user uploaded the existing catalog book
+    function isBookUploader() {
+      return isAuthenticated() && resource.data.uploadedBy == request.auth.uid;
+    }
+
+    // Check if the authenticated user can read the existing catalog book
+    function canReadCatalogBook() {
+      return isAuthenticated() &&
+        (resource.data.visibility == 'shared' || resource.data.uploadedBy == request.auth.uid);
+    }
+
+    // Enforce exact field set (prevents missing required fields and extraneous fields)
+    function hasExactFields(data, fields) {
+      return data is map &&
+        data.keys().hasAll(fields) &&
+        data.keys().hasOnly(fields);
+    }
+
+    // Ensure immutable fields are unchanged on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate required string within inclusive length bounds
+    function isValidString(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen;
+    }
+
+    // Validate nullable string within inclusive max length
+    function isNullableString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    // Validate numeric value within inclusive bounds (rejects NaN automatically)
+    function isValidNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // Validate nullable numeric value within inclusive bounds
+    function isNullableNumberInRange(val, minVal, maxVal) {
+      return val == null || isValidNumberInRange(val, minVal, maxVal);
+    }
+
+    // Validate nullable Firestore timestamp
+    function isNullableTimestamp(val) {
+      return val == null || val is timestamp;
+    }
+
+    // Validate 64-character hexadecimal SHA-256 digest
+    function isValidSha256(val) {
+      return val is string &&
+        val.size() == 64 &&
+        val.matches('^[a-fA-F0-9]{64}$');
+    }
+
+    // Validate central storage path starts strictly with "{folder}/",
+    // stays within 300 chars, has a non-empty filename, and rejects traversal patterns.
+    function isValidCentralStoragePath(path, folder) {
+      let prefix = folder + '/';
+      return path is string &&
+        path.size() <= 300 &&
+        path.size() > prefix.size() &&
+        path[0:prefix.size()] == prefix &&
+        !path.matches('(?s).*/\\.\\.(/|$).*') &&
+        !path.matches('(?s).*%2[eE]%2[eE].*') &&
+        !path.matches('(?s).*%2[fF].*') &&
+        !path.matches('(?s).*//.*') &&
+        !path.matches('(?s).*\\\\.*');
+    }
+
+    // Validate bounded list size (note: Firestore CEL cannot iterate all elements;
+    // element 0 is spot-checked as a non-empty string id <= 128 chars when non-empty).
+    function isValidCollectionIdList(items, maxSize) {
+      return items is list &&
+        items.size() <= maxSize &&
+        (items.size() == 0 || isValidString(items[0], 1, 128));
+    }
+
+    // Validate uploadStatus state transitions (prevent regressing ready -> uploading
+    // because sha256, fileSizeBytes, format, and storagePath are immutable)
+    function isValidUploadStatusTransition(prevStatus, nextStatus) {
+      return prevStatus == nextStatus ||
+        (prevStatus == 'uploading' && nextStatus in ['ready', 'failed']) ||
+        (prevStatus == 'failed' && nextStatus in ['uploading', 'ready']) ||
+        (prevStatus == 'ready' && nextStatus == 'failed');
+    }
+
+    // Ensure the parent library entry exists after the current write/batch
+    function libraryEntryExistsAfter(uid, bookId) {
+      return existsAfter(/databases/$(database)/documents/users/$(uid)/library/$(bookId));
+    }
+
+    // ===============================================================
+    // Domain Validators (called on both create and update)
+    // ===============================================================
+
+    function isValidBook(data) {
+      return hasExactFields(data, [
+        'title',
+        'author',
+        'format',
+        'language',
+        'sha256',
+        'fileSizeBytes',
+        'storagePath',
+        'coverPath',
+        'uploadStatus',
+        'uploadedBy',
+        'visibility',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidString(data.title, 1, 500) &&
+      isValidString(data.author, 0, 300) &&
+      data.format in ['epub', 'pdf'] &&
+      isNullableString(data.language, 32) &&
+      isValidSha256(data.sha256) &&
+      data.fileSizeBytes is number &&
+      data.fileSizeBytes > 0 &&
+      data.fileSizeBytes <= 104857600 &&
+      isValidCentralStoragePath(data.storagePath, 'books') &&
+      (data.coverPath == null || isValidCentralStoragePath(data.coverPath, 'covers')) &&
+      data.uploadStatus in ['uploading', 'ready', 'failed'] &&
+      isValidString(data.uploadedBy, 1, 128) &&
+      data.visibility in ['shared', 'private'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp &&
+      data.updatedAt >= data.createdAt;
+    }
+
+    function isValidPreferences(prefs) {
+      return hasExactFields(prefs, [
+        'theme',
+        'fontFamily',
+        'fontSize',
+        'lineHeight',
+        'marginHorizontal',
+        'flowMode',
+        'spreadMode',
+        'pageFlip'
+      ]) &&
+      prefs.theme in ['light', 'sepia', 'dark', 'oled'] &&
+      prefs.fontFamily in ['publisher', 'serif', 'sans', 'dyslexic'] &&
+      isValidNumberInRange(prefs.fontSize, 12, 36) &&
+      isValidNumberInRange(prefs.lineHeight, 1.0, 2.5) &&
+      isValidNumberInRange(prefs.marginHorizontal, 0, 160) &&
+      prefs.flowMode in ['paginated', 'scrolled'] &&
+      prefs.spreadMode in ['auto', 'single', 'double'] &&
+      prefs.pageFlip is bool;
+    }
+
+    function isValidUser(data) {
+      return hasExactFields(data, [
+        'displayName',
+        'email',
+        'preferences',
+        'updatedAt'
+      ]) &&
+      isValidString(data.displayName, 0, 120) &&
+      isValidString(data.email, 0, 254) &&
+      (data.email.size() == 0 || isValidEmail(data.email)) &&
+      isValidPreferences(data.preferences) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProgress(progress) {
+      return hasExactFields(progress, [
+        'cfi',
+        'page',
+        'fraction',
+        'chapterTitle',
+        'updatedAt',
+        'deviceId'
+      ]) &&
+      isNullableString(progress.cfi, 1000) &&
+      isNullableNumberInRange(progress.page, 1, 1000000) &&
+      isValidNumberInRange(progress.fraction, 0, 1) &&
+      isNullableString(progress.chapterTitle, 500) &&
+      progress.updatedAt is timestamp &&
+      isValidString(progress.deviceId, 1, 100);
+    }
+
+    function isValidLibraryEntry(data, bookId) {
+      return hasExactFields(data, [
+        'bookId',
+        'status',
+        'progress',
+        'collectionIds',
+        'addedAt',
+        'lastOpenedAt',
+        'updatedAt'
+      ]) &&
+      isValidString(data.bookId, 1, 128) &&
+      data.bookId == bookId &&
+      data.status in ['unread', 'reading', 'finished'] &&
+      isValidProgress(data.progress) &&
+      isValidCollectionIdList(data.collectionIds, 50) &&
+      data.addedAt is timestamp &&
+      isNullableTimestamp(data.lastOpenedAt) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidHistory(data) {
+      return hasExactFields(data, [
+        'bookId',
+        'bookTitle',
+        'bookAuthor',
+        'coverPath',
+        'deviceId',
+        'deviceLabel',
+        'chapterTitle',
+        'fraction',
+        'durationSeconds',
+        'openedAt',
+        'lastActiveAt'
+      ]) &&
+      isValidString(data.bookId, 1, 128) &&
+      isValidString(data.bookTitle, 1, 500) &&
+      isValidString(data.bookAuthor, 0, 300) &&
+      (data.coverPath == null || isValidCentralStoragePath(data.coverPath, 'covers')) &&
+      isValidString(data.deviceId, 1, 100) &&
+      isValidString(data.deviceLabel, 1, 120) &&
+      isNullableString(data.chapterTitle, 500) &&
+      isValidNumberInRange(data.fraction, 0, 1) &&
+      isValidNumberInRange(data.durationSeconds, 0, 86400) &&
+      data.openedAt is timestamp &&
+      data.lastActiveAt is timestamp &&
+      data.lastActiveAt >= data.openedAt;
+    }
+
+    function isValidAnnotation(data) {
+      return hasExactFields(data, [
+        'type',
+        'color',
+        'cfi',
+        'page',
+        'excerpt',
+        'note',
+        'chapterTitle',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.type in ['highlight', 'bookmark'] &&
+      (data.color == null || data.color in ['yellow', 'green', 'blue', 'pink']) &&
+      isValidString(data.cfi, 0, 1000) &&
+      isNullableNumberInRange(data.page, 1, 1000000) &&
+      isValidString(data.excerpt, 0, 5000) &&
+      isValidString(data.note, 0, 10000) &&
+      isNullableString(data.chapterTitle, 500) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp &&
+      data.updatedAt >= data.createdAt;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Central book catalog (shared or private per uploader)
+    match /books/{bookId} {
+      allow read: if canReadCatalogBook();
+      allow create: if isAuthenticated() &&
+        isValidBook(request.resource.data) &&
+        request.resource.data.uploadedBy == request.auth.uid;
+      allow update: if isBookUploader() &&
+        areImmutableFieldsUnchanged([
+          'format',
+          'sha256',
+          'fileSizeBytes',
+          'storagePath',
+          'uploadedBy',
+          'createdAt'
+        ]) &&
+        isValidUploadStatusTransition(resource.data.uploadStatus, request.resource.data.uploadStatus) &&
+        isValidBook(request.resource.data);
+      allow delete: if isBookUploader();
+    }
+
+    // User profile & reading preferences (contains PII: strictly owner-only)
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+        isValidUser(request.resource.data);
+      allow update: if isOwner(uid) &&
+        isValidUser(request.resource.data);
+      allow delete: if isOwner(uid);
+
+      // User's personal shelf & reading progress (references central books/{bookId})
+      match /library/{bookId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidLibraryEntry(request.resource.data, bookId);
+        allow update: if isOwner(uid) &&
+          areImmutableFieldsUnchanged(['bookId', 'addedAt']) &&
+          isValidLibraryEntry(request.resource.data, bookId);
+        allow delete: if isOwner(uid);
+
+        // Highlights and bookmarks scoped to a specific library entry
+        match /annotations/{annotationId} {
+          allow read: if isOwner(uid);
+          allow create: if isOwner(uid) &&
+            libraryEntryExistsAfter(uid, bookId) &&
+            isValidAnnotation(request.resource.data);
+          allow update: if isOwner(uid) &&
+            areImmutableFieldsUnchanged(['type', 'createdAt']) &&
+            isValidAnnotation(request.resource.data);
+          allow delete: if isOwner(uid);
+        }
+      }
+
+      // User's personal cross-device reading session history
+      match /history/{historyId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidHistory(request.resource.data);
+        allow update: if isOwner(uid) &&
+          areImmutableFieldsUnchanged(['bookId', 'deviceId', 'openedAt']) &&
+          isValidHistory(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Central app configuration (read-only for authenticated users; no client writes)
+    match /app_config/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

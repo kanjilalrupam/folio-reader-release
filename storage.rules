@@ -1,0 +1,59 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidBookUpload() {
+      return request.resource.size > 0
+        && request.resource.size <= 104857600 // 100 MB cap
+        && (
+          request.resource.contentType == 'application/epub+zip'
+          || request.resource.contentType == 'application/pdf'
+          || request.resource.contentType == 'application/octet-stream'
+        );
+    }
+
+    function isValidCoverUpload() {
+      return request.resource.size > 0
+        && request.resource.size <= 1048576 // 1 MB cap
+        && request.resource.contentType.matches('image/(webp|jpeg|png)');
+    }
+
+    function canReadCatalogBook(bookId) {
+      let book = firestore.get(/databases/(default)/documents/books/$(bookId));
+      return isSignedIn()
+        && book != null
+        && (book.data.visibility == 'shared' || book.data.uploadedBy == request.auth.uid);
+    }
+
+    function isBookUploader(bookId) {
+      let book = firestore.get(/databases/(default)/documents/books/$(bookId));
+      return isSignedIn()
+        && book != null
+        && book.data.uploadedBy == request.auth.uid;
+    }
+
+    // Central book files: books/{bookId}.{ext}
+    match /books/{bookFile} {
+      let bookId = bookFile.split('\\.')[0];
+      allow read: if canReadCatalogBook(bookId);
+      allow create: if isSignedIn() && isValidBookUpload() && isBookUploader(bookId);
+      allow update, delete: if isBookUploader(bookId);
+    }
+
+    // Central cover thumbnails: covers/{bookId}.webp
+    match /covers/{coverFile} {
+      let bookId = coverFile.split('\\.')[0];
+      allow read: if canReadCatalogBook(bookId);
+      allow create: if isSignedIn() && isValidCoverUpload() && isBookUploader(bookId);
+      allow update, delete: if isBookUploader(bookId);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
