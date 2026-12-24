@@ -118,7 +118,7 @@ export function LibraryView({
                 <button
                   key={book.id}
                   onClick={() => onOpenBook(book)}
-                  className="group flex items-center gap-3.5 rounded-2xl border border-paper-200/80 bg-white p-3 text-left shadow-sm transition hover:border-amber-300 hover:shadow-md"
+                  className="group flex w-full min-w-0 items-center gap-3.5 overflow-hidden rounded-2xl border border-paper-200/80 bg-white p-3 text-left shadow-sm transition hover:border-amber-300 hover:shadow-md"
                 >
                   <div className="h-20 w-14 flex-shrink-0 overflow-hidden rounded-lg bg-paper-200">
                     {book.coverUrl ? (
@@ -210,7 +210,7 @@ export function LibraryView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-xl bg-paper-100 p-1">
+          <div className="flex max-w-full flex-wrap items-center gap-1 rounded-xl bg-paper-100 p-1">
             {filters.map((f) => (
               <button
                 key={f.key}

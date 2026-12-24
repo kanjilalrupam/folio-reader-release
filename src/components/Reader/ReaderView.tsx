@@ -486,8 +486,14 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <div className="relative h-full w-full flex-1">
+      {/* Main Content Area — padded cleanly so EPUB/PDF text never overlaps header, footer, or Back pill */}
+      <div
+        className="relative h-full w-full flex-1 overflow-hidden"
+        style={{
+          paddingTop: 'calc(env(safe-area-inset-top) + 3.5rem)',
+          paddingBottom: 'calc(env(safe-area-inset-bottom) + 3.5rem)',
+        }}
+      >
         {error ? (
           <div className="flex h-full flex-col items-center justify-center p-6 text-center">
             <p className="max-w-sm text-sm font-medium text-red-500">{error}</p>

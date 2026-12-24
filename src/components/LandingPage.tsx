@@ -406,6 +406,10 @@ export function LandingPage() {
                       <GoogleIcon />
                       Continue with Google
                     </button>
+                    <p className="-mt-2 px-1 text-center text-xs leading-relaxed text-paper-700/75">
+                      Google shares your name, email address, and profile picture with Folio Reader to sign you in.
+                      Google Drive access is optional and requested separately.
+                    </p>
 
                     <div className="relative flex items-center py-0.5">
                       <div className="flex-grow border-t border-paper-200" />

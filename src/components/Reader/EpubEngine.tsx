@@ -418,14 +418,25 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
         await view.open(file)
         if (cancelled) return
 
-        // Configure flow & spread
+        // Configure flow & spread (responsive margins/gap for mobile vs desktop)
+        const isCompact = window.innerWidth < 640
+        const marginPx = isCompact
+          ? Math.min(16, Math.max(10, Math.round(prefsRef.current.marginHorizontal * 0.4)))
+          : Math.max(12, prefsRef.current.marginHorizontal)
+        const gapPct = isCompact
+          ? 4
+          : Math.min(12, Math.max(4, Math.round(prefsRef.current.marginHorizontal / 8)))
         view.renderer?.setAttribute(
           'flow',
           prefsRef.current.flowMode === 'scrolled' ? 'scrolled' : 'paginated'
         )
-        view.renderer?.setAttribute('gap', `${Math.min(12, Math.max(4, Math.round(prefsRef.current.marginHorizontal / 8)))}%`)
-        view.renderer?.setAttribute('margin', `${Math.max(12, prefsRef.current.marginHorizontal)}px`)
-        view.renderer?.setAttribute('max-column-count', prefsRef.current.spreadMode === 'single' ? '1' : '2')
+        view.renderer?.setAttribute('gap', `${gapPct}%`)
+        view.renderer?.setAttribute('margin', `${marginPx}px`)
+        view.renderer?.setAttribute('max-inline-size', '680px')
+        view.renderer?.setAttribute(
+          'max-column-count',
+          isCompact || prefsRef.current.spreadMode === 'single' ? '1' : '2'
+        )
         view.renderer?.setStyles?.(buildReaderCss(prefsRef.current))
 
         await view.init({
@@ -466,10 +477,22 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
   useEffect(() => {
     const view = viewRef.current
     if (!view?.renderer) return
-        view.renderer?.setAttribute('flow', preferences.flowMode === 'scrolled' ? 'scrolled' : 'paginated')
-    view.renderer?.setAttribute('margin', `${Math.max(12, preferences.marginHorizontal)}px`)
-    view.renderer?.setAttribute('max-column-count', preferences.spreadMode === 'single' ? '1' : '2')
-    view.renderer?.setStyles?.(buildReaderCss(preferences))
+    const isCompact = window.innerWidth < 640
+    const marginPx = isCompact
+      ? Math.min(16, Math.max(10, Math.round(preferences.marginHorizontal * 0.4)))
+      : Math.max(12, preferences.marginHorizontal)
+    const gapPct = isCompact
+      ? 4
+      : Math.min(12, Math.max(4, Math.round(preferences.marginHorizontal / 8)))
+    view.renderer.setAttribute('flow', preferences.flowMode === 'scrolled' ? 'scrolled' : 'paginated')
+    view.renderer.setAttribute('gap', `${gapPct}%`)
+    view.renderer.setAttribute('margin', `${marginPx}px`)
+    view.renderer.setAttribute('max-inline-size', '680px')
+    view.renderer.setAttribute(
+      'max-column-count',
+      isCompact || preferences.spreadMode === 'single' ? '1' : '2'
+    )
+    view.renderer.setStyles?.(buildReaderCss(preferences))
   }, [preferences])
 
   // Sync highlight annotations into foliate-view
