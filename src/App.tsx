@@ -571,8 +571,10 @@ export function App() {
 
       <AuthModal />
       <SettingsModal />
-      <UploadQueue />
-      <InstallBanner />
+      <div hidden={Boolean(activeBook)}>
+        <UploadQueue />
+        <InstallBanner />
+      </div>
       <ToastHost />
     </div>
   )

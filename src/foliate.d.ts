@@ -19,6 +19,7 @@ interface FoliateRelocateDetail {
   index?: number
   tocItem?: { label?: string; href?: string }
   pageItem?: { label?: string }
+  section?: { current: number; total: number }
   location?: { current?: number; next?: number; total?: number }
   range?: Range
 }
@@ -34,9 +35,14 @@ interface FoliateViewElement extends HTMLElement {
     sections?: unknown[]
     dir?: string
   } | null
-  renderer?: {
+  renderer?: HTMLElement & {
+    readonly page?: number
+    readonly pages?: number
+    readonly scrolled?: boolean
+    readonly start?: number
+    readonly size?: number
+    readonly viewSize?: number
     setStyles?: (styles: string | string[]) => void
-    setAttribute: (name: string, value: string) => void
     goTo?: (target: unknown) => Promise<void>
     prev?: () => Promise<void>
     next?: () => Promise<void>

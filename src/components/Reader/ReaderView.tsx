@@ -8,6 +8,8 @@ import {
   Highlighter,
   List,
   Loader2,
+  Maximize,
+  Minimize,
   Trash2,
   Type,
   X,
@@ -64,7 +66,9 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
   const [loadMessage, setLoadMessage] = useState('Opening book…')
   const [error, setError] = useState<string | null>(null)
 
-  const [chromeVisible, setChromeVisible] = useState(true)
+  const readerRef = useRef<HTMLDivElement>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [chromeVisible, setChromeVisible] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState<'toc' | 'annotations' | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
@@ -79,6 +83,13 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
   const [currentCfi, setCurrentCfi] = useState<string | null>(book.progress.cfi)
   const [currentPage, setCurrentPage] = useState<number>(book.progress.page ?? 1)
   const [totalPages, setTotalPages] = useState<number>(0)
+  const [epubPageLabel, setEpubPageLabel] = useState('')
+  const pageLabel =
+    book.format === 'epub'
+      ? epubPageLabel
+      : totalPages > 0
+        ? `Page ${currentPage} of ${totalPages}`
+        : ''
 
   const historyIdRef = useRef<string | null>(null)
   const sessionStartRef = useRef<number>(Date.now())
@@ -92,6 +103,27 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
   const conflictShownRef = useRef<boolean>(false)
 
   const palette = READER_THEMES[preferences.theme]
+
+  const resumeReading = useCallback(() => {
+    setSettingsOpen(false)
+    setChromeVisible(false)
+  }, [])
+
+  useEffect(() => {
+    const syncFullscreen = () => setFullscreen(document.fullscreenElement === readerRef.current)
+    document.addEventListener('fullscreenchange', syncFullscreen)
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen)
+  }, [])
+
+  const toggleFullscreen = async () => {
+    try {
+      if (fullscreen) await document.exitFullscreen()
+      else await readerRef.current?.requestFullscreen()
+      resumeReading()
+    } catch {
+      addToast({ text: 'Fullscreen is unavailable in this browser.', type: 'warning' })
+    }
+  }
 
   // Track whether the viewport renders a two-page open-book spread (EPUB desktop)
   const [isWideLandscape, setIsWideLandscape] = useState(
@@ -116,6 +148,7 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
 
   const executePageTurn = useCallback(
     (dir: FlipDirection) => {
+      resumeReading()
       if (book.format === 'epub') {
         if (dir === 'next') epubRef.current?.next()
         else epubRef.current?.prev()
@@ -124,7 +157,7 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
         else pdfRef.current?.prev()
       }
     },
-    [book.format]
+    [book.format, resumeReading]
   )
 
   const {
@@ -140,6 +173,12 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
     isSpread,
     onTurn: executePageTurn,
   })
+
+  const handleCenterTap = () => {
+    if (consumeSuppressedClick()) return
+    if (settingsOpen) setSettingsOpen(false)
+    else setChromeVisible((visible) => !visible)
+  }
 
   const turnWithFlip = useCallback(
     (dir: FlipDirection, explicitSnapshot?: string | null) => {
@@ -301,7 +340,7 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
         if (drawerOpen) setDrawerOpen(null)
         else if (settingsOpen) setSettingsOpen(false)
         else if (selection) setSelection(null)
-        else handleBackToLibrary()
+        else if (!document.fullscreenElement) handleBackToLibrary()
       } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         e.preventDefault()
         turnWithFlip('next')
@@ -386,32 +425,14 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex flex-col overflow-hidden select-none"
+      ref={readerRef}
+      className="safe-top safe-bottom fixed inset-0 z-40 flex flex-col overflow-hidden select-none"
       style={{ backgroundColor: palette.bg, color: palette.fg }}
     >
-      {/* Always-visible floating Back pill when reader toolbar is hidden */}
-      {!chromeVisible && (
-        <button
-          onClick={handleBackToLibrary}
-          className="fixed left-3 z-30 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-md backdrop-blur-md transition hover:scale-[1.03]"
-          style={{
-            top: 'calc(env(safe-area-inset-top) + 0.75rem)',
-            backgroundColor: palette.chromeBg,
-            borderColor: palette.border,
-            color: palette.fg,
-          }}
-          aria-label="Back to library"
-          title="Back to Library"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Library</span>
-        </button>
-      )}
-
       {/* Top Reader Chrome */}
       <header
-        className={`safe-top fixed left-0 right-0 top-0 z-30 border-b backdrop-blur-md transition-transform duration-200 ${
-          chromeVisible ? 'translate-y-0' : '-translate-y-full'
+        className={`safe-top fixed left-0 right-0 top-0 z-30 border-b backdrop-blur-md transition-[transform,visibility] duration-200 motion-reduce:transition-none ${
+          chromeVisible ? 'translate-y-0' : 'invisible -translate-y-full'
         }`}
         style={{ backgroundColor: palette.chromeBg, borderColor: palette.border }}
       >
@@ -429,12 +450,22 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
             <div className="min-w-0">
               <h1 className="truncate text-sm font-semibold leading-tight">{book.title}</h1>
               <p className="truncate text-[11px]" style={{ color: palette.muted }}>
-                {chapterTitle || book.author}
+                {book.format === 'pdf' ? book.author : chapterTitle || book.author}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1">
+            {document.fullscreenEnabled && (
+              <button
+                onClick={() => void toggleFullscreen()}
+                className="rounded-lg p-2 hover:bg-black/5"
+                title={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              >
+                {fullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+              </button>
+            )}
             {book.format === 'epub' && (
               <button
                 onClick={() => {
@@ -486,14 +517,8 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
         </div>
       </header>
 
-      {/* Main Content Area — padded cleanly so EPUB/PDF text never overlaps header, footer, or Back pill */}
-      <div
-        className="relative h-full w-full flex-1 overflow-hidden"
-        style={{
-          paddingTop: 'calc(env(safe-area-inset-top) + 3.5rem)',
-          paddingBottom: 'calc(env(safe-area-inset-bottom) + 3.5rem)',
-        }}
-      >
+      {/* Overlay controls so tapping never repaginates the book. */}
+      <div className="relative min-h-0 w-full flex-1 overflow-hidden">
         {error ? (
           <div className="flex h-full flex-col items-center justify-center p-6 text-center">
             <p className="max-w-sm text-sm font-medium text-red-500">{error}</p>
@@ -510,6 +535,9 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
             <p className="text-xs font-medium" style={{ color: palette.muted }}>
               {loadMessage}
             </p>
+            <button onClick={handleBackToLibrary} className="p-2 text-xs font-medium">
+              Back to Library
+            </button>
           </div>
         ) : book.format === 'epub' ? (
           <EpubEngine
@@ -522,6 +550,7 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
             onReady={setToc}
             onRelocate={(ev) => {
               setFraction(ev.fraction)
+              setEpubPageLabel(ev.pageLabel)
               if (ev.cfi) setCurrentCfi(ev.cfi)
               if (ev.chapterTitle) setChapterTitle(ev.chapterTitle)
               scheduleSave({
@@ -538,10 +567,8 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
                 setNoteDraft('')
               }
             }}
-            onCenterTap={() => {
-              if (settingsOpen) setSettingsOpen(false)
-              else setChromeVisible((v) => !v)
-            }}
+            onCenterTap={handleCenterTap}
+            onResumeReading={resumeReading}
             onRequestFlip={(dir) => turnWithFlip(dir)}
             onDragStart={(dir, x) => startDrag(dir, x)}
             onDragMove={moveDrag}
@@ -554,6 +581,7 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
             blob={blob}
             initialPage={book.progress.page ?? 1}
             preferences={preferences}
+            chromeVisible={chromeVisible}
             onReady={setTotalPages}
             onPageChange={(p, total) => {
               setCurrentPage(p)
@@ -564,10 +592,8 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
               setChapterTitle(ch)
               scheduleSave({ cfi: null, page: p, fraction: frac, chapterTitle: ch })
             }}
-            onCenterTap={() => {
-              if (settingsOpen) setSettingsOpen(false)
-              else setChromeVisible((v) => !v)
-            }}
+            onCenterTap={handleCenterTap}
+            onResumeReading={resumeReading}
             onRequestFlip={(dir, snap) => turnWithFlip(dir, snap)}
             onDragStart={(dir, x, snap) => startDrag(dir, x, snap)}
             onDragMove={moveDrag}
@@ -603,6 +629,20 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
           />
         )}
       </div>
+
+      {blob && !error && (
+        <button
+          type="button"
+          className={`z-20 h-7 shrink-0 self-center truncate px-4 text-xs font-medium tabular-nums ${
+            isSpread && isWideLandscape ? 'ml-[50%] max-w-[45%]' : 'max-w-full'
+          } ${chromeVisible ? 'invisible' : ''}`}
+          style={{ color: palette.muted }}
+          onClick={handleCenterTap}
+          aria-label={pageLabel ? `${pageLabel}. Show reading controls` : 'Show reading controls'}
+        >
+          {pageLabel}
+        </button>
+      )}
 
       {/* Text Selection Highlight Popover */}
       {selection && (
@@ -882,6 +922,7 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
                       onClick={() => {
                         epubRef.current?.goToHref(item.href)
                         setDrawerOpen(null)
+                        resumeReading()
                       }}
                       className="block w-full rounded-lg px-3 py-2 text-left text-xs transition hover:bg-black/5"
                       style={{ paddingLeft: `${12 + Math.min(item.depth, 4) * 14}px` }}
@@ -942,6 +983,7 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
                                 epubRef.current?.goToCfi(ann.cfi)
                               }
                               setDrawerOpen(null)
+                              resumeReading()
                             }}
                             className="flex-1 text-left"
                           >
@@ -999,8 +1041,8 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
 
       {/* Bottom Progress Scrubber */}
       <footer
-        className={`safe-bottom fixed bottom-0 left-0 right-0 z-30 border-t backdrop-blur-md transition-transform duration-200 ${
-          chromeVisible ? 'translate-y-0' : 'translate-y-full'
+        className={`safe-bottom fixed bottom-0 left-0 right-0 z-30 border-t backdrop-blur-md transition-[transform,visibility] duration-200 motion-reduce:transition-none ${
+          chromeVisible ? 'translate-y-0' : 'invisible translate-y-full'
         }`}
         style={{ backgroundColor: palette.chromeBg, borderColor: palette.border }}
       >
@@ -1013,25 +1055,28 @@ export function ReaderView({ book, onClose, onPrefsChanged }: ReaderViewProps) {
             <ChevronLeft className="h-5 w-5" />
           </button>
 
-          <input
-            type="range"
-            min={0}
-            max={1000}
-            value={Math.round(fraction * 1000)}
-            onChange={(e) => {
-              const f = Number(e.target.value) / 1000
-              setFraction(f)
-              if (book.format === 'epub') epubRef.current?.goToFraction(f)
-              else pdfRef.current?.goToFraction(f)
-            }}
-            className="flex-1 accent-amber-600"
-            aria-label="Reading progress"
-          />
+          <div className="flex min-w-0 flex-1 flex-col items-center">
+            <span className="max-w-full truncate text-xs font-medium tabular-nums" style={{ color: palette.muted }}>
+              {pageLabel}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1000}
+              value={Math.round(fraction * 1000)}
+              onChange={(e) => {
+                const f = Number(e.target.value) / 1000
+                setFraction(f)
+                if (book.format === 'epub') epubRef.current?.goToFraction(f)
+                else pdfRef.current?.goToFraction(f)
+              }}
+              className="h-6 w-full accent-amber-600"
+              aria-label="Reading progress"
+            />
+          </div>
 
           <span className="min-w-[44px] text-right text-xs font-semibold tabular-nums">
-            {book.format === 'pdf' && totalPages > 0
-              ? `${currentPage}/${totalPages}`
-              : `${Math.round(fraction * 100)}%`}
+            {Math.round(fraction * 100)}%
           </span>
 
           <button

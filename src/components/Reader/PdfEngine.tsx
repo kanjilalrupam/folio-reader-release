@@ -14,9 +14,11 @@ interface PdfEngineProps {
   blob: Blob
   initialPage: number
   preferences: UserPreferences
+  chromeVisible: boolean
   onReady: (totalPages: number) => void
   onPageChange: (page: number, totalPages: number) => void
   onCenterTap: () => void
+  onResumeReading: () => void
   onRequestFlip?: (dir: 'next' | 'prev', snapshotUrl?: string | null) => void
   onDragStart?: (dir: 'next' | 'prev', clientX: number, snapshotUrl?: string | null) => void
   onDragMove?: (clientX: number) => void
@@ -42,9 +44,11 @@ export const PdfEngine = forwardRef<PdfEngineHandle, PdfEngineProps>(function Pd
     blob,
     initialPage,
     preferences,
+    chromeVisible,
     onReady,
     onPageChange,
     onCenterTap,
+    onResumeReading,
     onRequestFlip,
     onDragStart,
     onDragMove,
@@ -132,12 +136,21 @@ export const PdfEngine = forwardRef<PdfEngineHandle, PdfEngineProps>(function Pd
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blob])
 
+  // Refit the page on rotation and fullscreen changes.
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [])
+
   // Render active page
   useEffect(() => {
     const doc = pdfRef.current
     const canvas = canvasRef.current
-    const container = containerRef.current
-    if (!doc || !canvas || !container || !numPages) return
+    if (!doc || !canvas || !width || !numPages) return
 
     let cancelled = false
     const render = async () => {
@@ -146,8 +159,7 @@ export const PdfEngine = forwardRef<PdfEngineHandle, PdfEngineProps>(function Pd
       if (cancelled) return
 
       const baseViewport = pdfPage.getViewport({ scale: 1 })
-      const fitWidth = Math.max(280, container.clientWidth - 32)
-      const scale = Math.min(3, (fitWidth / baseViewport.width) * zoom)
+      const scale = Math.min(3, (width / baseViewport.width) * zoom)
       const dpr = Math.min(2, window.devicePixelRatio || 1)
       const viewport = pdfPage.getViewport({ scale: scale * dpr })
 
@@ -167,7 +179,7 @@ export const PdfEngine = forwardRef<PdfEngineHandle, PdfEngineProps>(function Pd
         // cancelled render
       }
       pdfPage.cleanup()
-      callbacksRef.current.onPageChange(page, numPages)
+      if (!cancelled) callbacksRef.current.onPageChange(page, numPages)
     }
 
     void render()
@@ -175,7 +187,7 @@ export const PdfEngine = forwardRef<PdfEngineHandle, PdfEngineProps>(function Pd
       cancelled = true
       renderTaskRef.current?.cancel()
     }
-  }, [page, numPages, zoom])
+  }, [page, numPages, zoom, width])
 
   const palette = READER_THEMES[preferences.theme]
   const filter =
@@ -190,8 +202,9 @@ export const PdfEngine = forwardRef<PdfEngineHandle, PdfEngineProps>(function Pd
   return (
     <div
       ref={containerRef}
-      className="relative flex h-full w-full flex-col items-center overflow-auto px-4 py-16"
+      className="relative flex h-full w-full flex-col overflow-auto p-2"
       style={{ backgroundColor: palette.bg }}
+      onScroll={onResumeReading}
       onTouchStart={(e) => {
         if (!preferences.pageFlip || e.touches.length !== 1) return
         const t = e.touches[0]
@@ -246,14 +259,15 @@ export const PdfEngine = forwardRef<PdfEngineHandle, PdfEngineProps>(function Pd
     >
       <canvas
         ref={canvasRef}
-        className="mx-auto rounded-sm shadow-md transition-all"
+        className="m-auto max-w-none shrink-0 rounded-sm shadow-md"
         style={{ filter }}
       />
 
       {/* Zoom Controls */}
       <div
-        className="fixed bottom-20 right-4 z-30 flex items-center gap-1 rounded-xl border px-2 py-1 shadow-lg backdrop-blur-md"
+        className={`fixed right-4 z-30 flex items-center gap-1 rounded-xl border px-2 py-1 shadow-lg backdrop-blur-md ${chromeVisible ? '' : 'invisible'}`}
         style={{
+          bottom: 'calc(env(safe-area-inset-bottom) + 4.25rem)',
           backgroundColor: palette.chromeBg,
           borderColor: palette.border,
           color: palette.fg,

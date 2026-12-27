@@ -23,6 +23,30 @@ export interface EpubRelocateEvent {
   cfi: string | null
   fraction: number
   chapterTitle: string | null
+  pageLabel: string
+}
+
+function getPageLabel(detail: FoliateRelocateDetail, renderer: FoliateViewElement['renderer']) {
+  const printed = detail.pageItem?.label?.trim()
+  if (printed) return `Page ${printed}`
+
+  const section = detail.section
+  const prefix = section && section.total > 1 ? `Section ${section.current + 1} · ` : ''
+  if (renderer?.scrolled) {
+    const { start = 0, size = 0, viewSize = 0 } = renderer
+    if (size > 0 && viewSize > 0) {
+      const total = Math.ceil(viewSize / size)
+      const progress = total > 1 ? Math.min(1, start / (viewSize - size)) : 0
+      return `${prefix}Page ${1 + Math.round(progress * (total - 1))} of ${total}`
+    }
+  } else if (renderer?.pages && renderer.pages > 2 && renderer.page != null) {
+    // Foliate pads each reflowable section with a blank viewport at each end.
+    const total = renderer.pages - 2
+    const page = Math.min(total, Math.max(1, renderer.page))
+    return `${prefix}Page ${page} of ${total}`
+  }
+  // Fixed-layout EPUBs have one spine item per page.
+  return section ? `Page ${section.current + 1} of ${section.total}` : ''
 }
 
 export interface ReaderEngineHandle {
@@ -44,6 +68,7 @@ interface EpubEngineProps {
   onRelocate: (event: EpubRelocateEvent) => void
   onSelectText: (selection: EpubSelectionEvent | null) => void
   onCenterTap: () => void
+  onResumeReading: () => void
   onRequestFlip?: (dir: 'next' | 'prev') => void
   onDragStart?: (dir: 'next' | 'prev', clientX: number) => void
   onDragMove?: (clientX: number) => void
@@ -115,6 +140,7 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
     onRelocate,
     onSelectText,
     onCenterTap,
+    onResumeReading,
     onRequestFlip,
     onDragStart,
     onDragMove,
@@ -136,6 +162,7 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
     onRelocate,
     onSelectText,
     onCenterTap,
+    onResumeReading,
     onRequestFlip,
     onDragStart,
     onDragMove,
@@ -147,6 +174,7 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
     onRelocate,
     onSelectText,
     onCenterTap,
+    onResumeReading,
     onRequestFlip,
     onDragStart,
     onDragMove,
@@ -175,11 +203,13 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
 
     const handleRelocate = (e: Event) => {
       const detail = (e as CustomEvent<FoliateRelocateDetail>).detail
-      if (!detail) return
+      // A resize can briefly leave Foliate with no measurable pages.
+      if (!detail || !Number.isFinite(detail.fraction)) return
       callbacksRef.current.onRelocate({
         cfi: detail.cfi ?? null,
-        fraction: typeof detail.fraction === 'number' ? detail.fraction : 0,
+        fraction: Math.max(0, Math.min(1, detail.fraction)),
         chapterTitle: detail.tocItem?.label?.trim() || null,
+        pageLabel: getPageLabel(detail, view?.renderer),
       })
     }
 
@@ -367,10 +397,11 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
         const target = ce.target as HTMLElement | null
         if (target?.closest('a, button, input')) return
 
-        const win = doc.defaultView
-        if (!win) return
-        const x = ce.clientX
-        const width = win.innerWidth || 1
+        // The iframe spans the entire chapter. Map clicks to the visible reader.
+        const frame = doc.defaultView?.frameElement
+        const bounds = host.getBoundingClientRect()
+        const x = ce.clientX + (frame?.getBoundingClientRect().left ?? bounds.left) - bounds.left
+        const width = bounds.width
         if (prefsRef.current.flowMode === 'paginated') {
           if (x < width * 0.22) {
             if (callbacksRef.current.onRequestFlip) callbacksRef.current.onRequestFlip('prev')
@@ -385,6 +416,17 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
         }
         callbacksRef.current.onCenterTap()
       })
+    }
+
+    let lastPage: number | undefined
+    const handleNavigation = (event: Event) => {
+      const { reason } = (event as CustomEvent<FoliateRelocateDetail>).detail
+      const page = view?.renderer?.page
+      // Foliate also snaps after a stationary tap.
+      if (reason === 'scroll' || reason === 'page' || (reason === 'snap' && page !== lastPage)) {
+        callbacksRef.current.onResumeReading()
+      }
+      lastPage = page
     }
 
     const setup = async () => {
@@ -417,6 +459,7 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
 
         await view.open(file)
         if (cancelled) return
+        view.renderer?.addEventListener('relocate', handleNavigation)
 
         // Configure flow & spread (responsive margins/gap for mobile vs desktop)
         const isCompact = window.innerWidth < 640
@@ -460,6 +503,7 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
     return () => {
       cancelled = true
       if (view) {
+        view.renderer?.removeEventListener('relocate', handleNavigation)
         view.removeEventListener('relocate', handleRelocate)
         view.removeEventListener('load', handleLoad)
         view.removeEventListener('draw-annotation', handleDrawAnnotation)
@@ -523,6 +567,7 @@ export const EpubEngine = forwardRef<ReaderEngineHandle, EpubEngineProps>(functi
   return (
     <div
       ref={hostRef}
+      onClick={onCenterTap}
       className="h-full w-full overflow-hidden"
       style={{ backgroundColor: READER_THEMES[preferences.theme].bg }}
     />

@@ -240,7 +240,7 @@ export function BookFlipOverlay({
       {enabled && onEdgeDragStart && (
         <>
           <div
-            className="fixed bottom-14 left-0 top-14 z-20 hidden w-8 cursor-grab active:cursor-grabbing sm:block"
+            className="fixed inset-y-0 left-0 z-20 hidden w-8 cursor-grab active:cursor-grabbing sm:block"
             title="Click or drag to previous page"
             onMouseEnter={() => setHoverSide('prev')}
             onMouseLeave={() => setHoverSide(null)}
@@ -254,7 +254,7 @@ export function BookFlipOverlay({
             }}
           />
           <div
-            className="fixed bottom-14 right-0 top-14 z-20 hidden w-8 cursor-grab active:cursor-grabbing sm:block"
+            className="fixed inset-y-0 right-0 z-20 hidden w-8 cursor-grab active:cursor-grabbing sm:block"
             title="Click or drag to next page"
             onMouseEnter={() => setHoverSide('next')}
             onMouseLeave={() => setHoverSide(null)}
@@ -270,7 +270,7 @@ export function BookFlipOverlay({
 
           {/* Tactile bottom-right corner curl peek */}
           <div
-            className="book-corner-curl pointer-events-none fixed bottom-14 right-0 z-20 hidden rounded-tl-md sm:block"
+            className="book-corner-curl pointer-events-none fixed bottom-0 right-0 z-20 hidden rounded-tl-md sm:block"
             style={{
               width: hoverSide === 'next' ? 62 : 20,
               height: hoverSide === 'next' ? 62 : 20,
@@ -284,7 +284,7 @@ export function BookFlipOverlay({
           />
           {/* Tactile bottom-left corner curl peek */}
           <div
-            className="book-corner-curl pointer-events-none fixed bottom-14 left-0 z-20 hidden rounded-tr-md sm:block"
+            className="book-corner-curl pointer-events-none fixed bottom-0 left-0 z-20 hidden rounded-tr-md sm:block"
             style={{
               width: hoverSide === 'prev' ? 62 : 20,
               height: hoverSide === 'prev' ? 62 : 20,
