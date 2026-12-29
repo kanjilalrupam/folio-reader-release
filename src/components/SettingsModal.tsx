@@ -106,8 +106,8 @@ export function SettingsModal() {
     addToast({
       text:
         provider === 'gdrive'
-          ? 'New uploads will go to your Google Drive and won’t count toward your Folio Cloud quota.'
-          : `New uploads will use Folio Cloud (${cloudQuota} limit).`,
+          ? 'New uploads will go to your Google Drive and won’t count toward your Chapter Connect Cloud quota.'
+          : `New uploads will use Chapter Connect Cloud (${cloudQuota} limit).`,
       type: 'info',
     })
   }
@@ -318,7 +318,7 @@ export function SettingsModal() {
                           : 'border-paper-200 text-paper-700 hover:bg-paper-50'
                       }`}
                     >
-                      <div className="font-semibold">Folio Cloud</div>
+                      <div className="font-semibold">Chapter Connect Cloud</div>
                       <div className="text-[10px] opacity-75">{cloudQuota} · Can share</div>
                     </button>
                     <button

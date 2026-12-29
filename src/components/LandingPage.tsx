@@ -195,7 +195,7 @@ export function LandingPage() {
               <BookOpen className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-sm font-bold leading-none tracking-tight">Folio</div>
+              <div className="text-sm font-bold leading-none tracking-tight">Chapter Connect</div>
               <div className="mt-0.5 text-[10px] font-medium uppercase tracking-widest text-paper-700/75">
                 Cloud Reader
               </div>
@@ -219,7 +219,7 @@ export function LandingPage() {
               <button
                 onClick={() => void triggerInstall()}
                 className="inline-flex items-center gap-1 rounded-xl border border-paper-300 bg-white px-2.5 py-2 text-xs font-medium text-paper-800 transition hover:bg-paper-100"
-                title="Install Folio Reader app"
+                title="Install Chapter Connect app"
               >
                 <Download className="h-3.5 w-3.5 text-amber-700" />
                 <span className="hidden sm:inline">Install</span>
@@ -419,7 +419,7 @@ export function LandingPage() {
                       Continue with Google
                     </button>
                     <p className="-mt-2 px-1 text-center text-xs leading-relaxed text-paper-700/75">
-                      Google shares your name, email address, and profile picture with Folio Reader to sign you in.
+                      Google shares your name, email address, and profile picture with Chapter Connect to sign you in.
                       Google Drive access is optional and requested separately.
                     </p>
 

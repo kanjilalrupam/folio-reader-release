@@ -79,7 +79,7 @@ function Cover({ book }: { book: StoreBook }) {
     <div aria-hidden className="relative flex h-32 w-[84px] shrink-0 flex-col justify-between overflow-hidden rounded-r-lg rounded-l-sm p-2 text-center text-amber-100 shadow-sm sm:h-36 sm:w-24 sm:p-2.5"
       style={{ backgroundColor: colors[num % colors.length] }}>
       <span className="absolute inset-y-0 left-1 w-px bg-black/20 shadow-[1px_0_1px_#ffffff44]" />
-      <span className="border-y border-current py-0.5 font-serif text-[8px] uppercase tracking-[.22em] sm:py-1 sm:text-[9px]">Folio</span>
+      <span className="border-y border-current py-0.5 font-serif text-[8px] uppercase tracking-[.22em] sm:py-1 sm:text-[9px]">Chapter</span>
       <svg viewBox="0 0 80 76" fill="none" stroke="currentColor" strokeWidth=".7">
         <circle cx={num % 2 ? 28 : 52} cy="23" r="12" fill="currentColor" />
         {Array.from({ length: 13 }, (_, i) => (
@@ -109,7 +109,7 @@ function OpenLibraryCover({ item }: { item: OpenLibraryResult }) {
     <div aria-hidden className="relative flex h-32 w-[84px] shrink-0 flex-col justify-between overflow-hidden rounded-r-lg rounded-l-sm p-2 text-center text-amber-100 shadow-sm sm:h-36 sm:w-24 sm:p-2.5"
       style={{ backgroundColor: colors[num % colors.length] }}>
       <span className="absolute inset-y-0 left-1 w-px bg-black/20 shadow-[1px_0_1px_#ffffff44]" />
-      <span className="border-y border-current py-0.5 font-serif text-[8px] uppercase tracking-[.22em] sm:py-1 sm:text-[9px]">Folio</span>
+      <span className="border-y border-current py-0.5 font-serif text-[8px] uppercase tracking-[.22em] sm:py-1 sm:text-[9px]">Chapter</span>
       <svg viewBox="0 0 80 76" fill="none" stroke="currentColor" strokeWidth=".7">
         <circle cx={num % 2 ? 28 : 52} cy="23" r="12" fill="currentColor" />
         {Array.from({ length: 13 }, (_, i) => (
@@ -255,7 +255,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
           ? hasGoogleDriveToken()
             ? 'Store downloads will save to your Google Drive.'
             : 'Google Drive selected. Reconnect Drive before downloading.'
-          : 'Store downloads will save to Folio Cloud.',
+          : 'Store downloads will save to Chapter Connect Cloud.',
       type: next === 'gdrive' && !hasGoogleDriveToken() ? 'warning' : 'info',
     })
   }
@@ -402,7 +402,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
     if (existing) return onOpenBook(existing)
     if (!user.isGuest && effectiveStorage === 'gdrive' && !hasGoogleDriveToken()) {
       setDriveConnected(false)
-      setError('Google Drive is not connected right now. Reconnect Drive above or switch to Folio Cloud.')
+      setError('Google Drive is not connected right now. Reconnect Drive above or switch to Chapter Connect Cloud.')
       return
     }
     const controller = new AbortController()
@@ -438,7 +438,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
           ? 'this browser'
           : (book.storageProvider ?? effectiveStorage) === 'gdrive'
             ? 'Google Drive'
-            : 'Folio Cloud'
+            : 'Chapter Connect Cloud'
         addToast({
           text: duplicate
             ? `${edition.title} is already saved in ${destination}.`
@@ -458,7 +458,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
 
   const activePagination = isOpenLibrary ? olResults : results
   const headingText = showReleases
-    ? 'Read in Folio'
+    ? 'Read in Chapter Connect'
     : results
       ? `Results for “${results.term}”`
       : genre === 'All'
@@ -528,7 +528,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
                   }`}
                 >
                   <Cloud className="h-3 w-3" />
-                  Folio Cloud
+                  Chapter Connect Cloud
                 </button>
                 <button
                   type="button"
@@ -555,7 +555,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
                 className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-medium text-paper-100 transition hover:bg-white/20"
               >
                 <Cloud className="h-3 w-3 text-amber-300" />
-                Save to Folio Cloud
+                Save to Chapter Connect Cloud
               </button>
             )
           )}
@@ -565,7 +565,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
       {driveDisconnected && (
         <div role="status" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
           <p className="font-medium">
-            Google Drive isn’t connected right now. Reconnect to save new downloads to Drive, or switch to Folio Cloud.
+            Google Drive isn’t connected right now. Reconnect to save new downloads to Drive, or switch to Chapter Connect Cloud.
           </p>
           <div className="flex shrink-0 items-center gap-2">
             <button
@@ -583,7 +583,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
               onClick={() => chooseStorage('supabase')}
               className="rounded-lg border border-amber-400 bg-white px-2.5 py-1.5 font-semibold text-amber-950 hover:bg-amber-100"
             >
-              Use Folio Cloud
+              Use Chapter Connect Cloud
             </button>
           </div>
         </div>

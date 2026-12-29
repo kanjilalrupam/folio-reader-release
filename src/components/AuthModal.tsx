@@ -149,7 +149,7 @@ export function AuthModal() {
                   Continue with Google
                 </button>
                 <p className="-mt-2 px-1 text-center text-xs leading-relaxed text-paper-700/75">
-                  Google shares your name, email address, and profile picture with Folio Reader to sign you in.
+                  Google shares your name, email address, and profile picture with Chapter Connect to sign you in.
                   Google Drive access is optional and requested separately.
                 </p>
 

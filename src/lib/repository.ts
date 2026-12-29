@@ -206,7 +206,7 @@ export async function uploadBook(
 
   if (useCloud && chosenProvider === 'gdrive' && !hasGoogleDriveToken()) {
     throw new Error(
-      'Google Drive is not connected right now. Click "Reconnect Google Drive" in Account & Storage, or switch back to Folio Cloud.'
+      'Google Drive is not connected right now. Click "Reconnect Google Drive" in Account & Storage, or switch back to Chapter Connect Cloud.'
     )
   }
 

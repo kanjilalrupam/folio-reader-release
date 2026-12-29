@@ -80,7 +80,7 @@ export function InstallBanner() {
       {!needRefresh && !isInstalled && deferredPrompt && !bannerDismissed && (
         <div className="fixed bottom-4 left-4 z-40 flex items-center gap-3 rounded-xl border border-paper-200 bg-white px-4 py-2.5 text-xs shadow-lg">
           <Download className="h-4 w-4 text-amber-600" />
-          <span className="font-medium text-paper-900">Install Folio for offline reading</span>
+          <span className="font-medium text-paper-900">Install Chapter Connect for offline reading</span>
           <button
             onClick={() => void triggerInstall()}
             className="rounded-lg bg-paper-900 px-2.5 py-1 font-semibold text-paper-50 hover:bg-paper-800"
@@ -120,7 +120,7 @@ export function InstallBanner() {
               </div>
               <div>
                 <h2 id="install-guide-title" className="text-base font-semibold text-paper-900">
-                  Install Folio Reader
+                  Install Chapter Connect
                 </h2>
                 <p className="text-xs text-paper-700">
                   Run fullscreen &amp; read offline like a native app.
@@ -151,7 +151,7 @@ export function InstallBanner() {
                     <p className="leading-relaxed text-paper-700">
                       Click the <strong>Install icon</strong> (monitor with arrow) on the right side
                       of your browser’s address bar, or open menu <strong>⋮ → Cast, save, and
-                      share → Install Folio Reader</strong>.
+                      share → Install Chapter Connect</strong>.
                     </p>
                   </div>
 

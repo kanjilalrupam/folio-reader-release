@@ -473,7 +473,7 @@ export function App() {
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-paper-900 text-amber-400 shadow-md">
           <BookOpen className="h-6 w-6 animate-pulse" />
         </div>
-        <p className="text-xs font-medium text-paper-700">Loading Folio Reader…</p>
+        <p className="text-xs font-medium text-paper-700">Loading Chapter Connect…</p>
       </div>
     )
   }

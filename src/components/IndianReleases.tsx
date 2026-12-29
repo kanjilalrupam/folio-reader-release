@@ -32,7 +32,7 @@ export function IndianReleases({ term, online }: { term: string; online: boolean
       </div>
       <p className="mb-4 mt-1 text-xs leading-relaxed text-paper-700">
         Fiction and nonfiction from selected authors, newest first. Check Open Library for previews or borrowing options.
-        These listings open outside Folio.
+        These listings open outside Chapter Connect.
       </p>
       {!matches.length && <p className="text-sm">No recent listings match this search.</p>}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

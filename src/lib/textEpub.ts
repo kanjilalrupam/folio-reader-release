@@ -33,7 +33,7 @@ function splitText(text: string) {
 function technicalSections(text: string, source: string, author: string) {
   const sections = [{
     label: 'About this edition',
-    html: `<p>By ${author}. Folio adapted the <a href="${source}">original Markdown</a> into a text-only EPUB without illustrations.</p>
+    html: `<p>By ${author}. Chapter Connect adapted the <a href="${source}">original Markdown</a> into a text-only EPUB without illustrations.</p>
       <p><a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>. Code examples retain their original MIT license.</p>`,
   }]
   for (const [i, part] of text.split(/^```[^\n]*$/m).entries()) {

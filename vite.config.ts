@@ -15,8 +15,8 @@ export default defineConfig({
         'icons/icon-maskable-512.png',
       ],
       manifest: {
-        name: 'Folio Reader — Cloud Ebook PWA',
-        short_name: 'Folio',
+        name: 'Chapter Connect — Cloud Ebook PWA',
+        short_name: 'Chapter Connect',
         description:
           'Offline-first PWA ebook reader. Upload EPUB & PDF books once and read across any device.',
         theme_color: '#1e1b18',

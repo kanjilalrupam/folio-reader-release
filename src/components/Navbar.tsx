@@ -44,7 +44,7 @@ export function Navbar({ onTriggerUpload }: NavbarProps) {
             </div>
             <div className="block">
               <div className="text-sm font-bold leading-none tracking-tight text-paper-900">
-                Folio
+                Chapter Connect
               </div>
               <div className="mt-0.5 text-[10px] font-medium uppercase tracking-widest text-paper-700/75">
                 Cloud Reader
@@ -110,7 +110,7 @@ export function Navbar({ onTriggerUpload }: NavbarProps) {
             <button
               onClick={() => void triggerInstall()}
               className="inline-flex items-center gap-1.5 rounded-xl border border-paper-300 bg-white p-1.5 text-xs font-medium text-paper-800 transition hover:bg-paper-100 sm:px-2.5 sm:py-2"
-              title="Install Folio Reader as an app"
+              title="Install Chapter Connect as an app"
             >
               <Download className="h-3.5 w-3.5 text-amber-700" />
               <span className="hidden lg:inline">Install</span>
