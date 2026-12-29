@@ -25,7 +25,7 @@ import {
   GDRIVE_SCOPE,
   hasGoogleDriveToken,
 } from '../lib/googleDrive'
-import { getUserSupabaseUsedBytes, USER_SUPABASE_QUOTA_BYTES } from '../lib/repository'
+import { getUserSupabaseUsedBytes, MAX_BOOK_BYTES, USER_SUPABASE_QUOTA_BYTES } from '../lib/repository'
 import { formatAuthError, supabase, trackEvent } from '../lib/supabase'
 import { useAppStore } from '../store/useAppStore'
 import { usePwaStore } from '../store/usePwaStore'
@@ -71,6 +71,7 @@ export function SettingsModal() {
   const usedSupabaseBytes =
     user && !user.isGuest ? getUserSupabaseUsedBytes(books, user.uid) : 0
   const quotaPct = Math.min(100, (usedSupabaseBytes / USER_SUPABASE_QUOTA_BYTES) * 100)
+  const cloudQuota = formatBytes(USER_SUPABASE_QUOTA_BYTES)
   const driveBookCount =
     user && !user.isGuest
       ? books.filter((b) => b.uploadedBy === user.uid && b.storageProvider === 'gdrive').length
@@ -105,8 +106,8 @@ export function SettingsModal() {
     addToast({
       text:
         provider === 'gdrive'
-          ? 'New uploads will go to your Google Drive (exempt from 10 MB limit).'
-          : 'New uploads will use Folio Cloud (10 MB limit).',
+          ? 'New uploads will go to your Google Drive and won’t count toward your Folio Cloud quota.'
+          : `New uploads will use Folio Cloud (${cloudQuota} limit).`,
       type: 'info',
     })
   }
@@ -200,7 +201,7 @@ export function SettingsModal() {
           Account &amp; Storage
         </h2>
         <p className="mt-0.5 text-xs text-paper-700">
-          Manage your profile, 10 MB cloud quota, Google Drive option, and offline sync.
+          Manage your profile, {cloudQuota} cloud quota, Google Drive option, and offline sync.
         </p>
 
         <div className="mt-5 space-y-4">
@@ -280,7 +281,7 @@ export function SettingsModal() {
             )}
           </div>
 
-          {/* 10 MB Cloud Storage Quota & Google Drive Switch */}
+          {/* Cloud Storage Quota & Google Drive Switch */}
           {user && !user.isGuest && (
             <div className="space-y-3 rounded-xl border border-paper-200 bg-white p-4">
               <div className="flex items-center justify-between text-xs">
@@ -290,7 +291,7 @@ export function SettingsModal() {
                     quotaPct >= 85 ? 'text-red-600' : 'text-paper-800'
                   }`}
                 >
-                  {formatBytes(usedSupabaseBytes)} / 10 MB
+                  {formatBytes(usedSupabaseBytes)} / {cloudQuota}
                 </span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-paper-100">
@@ -301,6 +302,7 @@ export function SettingsModal() {
                   style={{ width: `${quotaPct}%` }}
                 />
               </div>
+              <p className="text-xs text-paper-600">Up to {formatBytes(MAX_BOOK_BYTES)} per book.</p>
 
               {user.provider === 'google' && (
                 <div className="space-y-2 border-t border-paper-100 pt-3">
@@ -317,7 +319,7 @@ export function SettingsModal() {
                       }`}
                     >
                       <div className="font-semibold">Folio Cloud</div>
-                      <div className="text-[10px] opacity-75">10 MB · Can share</div>
+                      <div className="text-[10px] opacity-75">{cloudQuota} · Can share</div>
                     </button>
                     <button
                       onClick={() => handleChooseStorage('gdrive')}

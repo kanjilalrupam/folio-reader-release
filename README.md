@@ -5,7 +5,9 @@ An offline-first Progressive Web App ebook reader powered by **React + TypeScrip
 ## Live App & Cloud Projects
 - **Hosting URL:** `https://folio-reader-rk26.web.app` (Firebase Hosting)
 - **Supabase Project:** `folio-reader` (`muhakjgyeqouigggaiph`, region `ap-south-1` Mumbai)
-- **Storage Bucket:** `folio-books` (private, `50 MB` max file size, strict `auth.uid()` RLS — **zero `anon` access**)
+- **Folio Cloud** allows 250 MB per user and 100 MB per book. Google Drive uploads are excluded from the cloud quota.
+- **Storage bucket** `folio-books` holds objects up to 50 MB. Larger books use two objects, `books/{bookId}.{ext}` and `books/{bookId}.{ext}.part2`, with one catalog entry for the full file size.
+- Apply [the quota migration](supabase/migrations/20261229000000_raise_cloud_quota.sql) to the existing authenticated Supabase project. Storage policies match both parts by book ID. The legacy `storage-setup.sql` grants anonymous access and should not be run on this project.
 
 ## Architecture
 - **`public.books`** — Central catalog (`books/{bookId}.{ext}` & `covers/{bookId}.webp`), globally deduplicated by SHA-256. Shared books are readable by all signed-in users; private books & edits/deletes are uploader-only.

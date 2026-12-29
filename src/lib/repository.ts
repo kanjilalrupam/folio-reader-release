@@ -20,7 +20,7 @@ import {
   removeSyncOps,
   requestPersistentStorage,
 } from './db'
-import { computeSha256 } from './crypto'
+import { computeSha256, formatBytes } from './crypto'
 import { getDeviceId, getDeviceLabel } from './device'
 import { parseEpubMetadata } from './epubParser'
 import { parsePdfMetadata } from './pdfParser'
@@ -36,8 +36,8 @@ import type {
   UserPreferences,
 } from '../types'
 
-export const USER_SUPABASE_QUOTA_BYTES = 10 * 1024 * 1024 // 10 MB per user on Supabase Storage
-const MAX_GDRIVE_BOOK_BYTES = 100 * 1024 * 1024 // 100 MB on user's own Google Drive
+export const USER_SUPABASE_QUOTA_BYTES = 250 * 1024 * 1024
+export const MAX_BOOK_BYTES = 100 * 1024 * 1024
 
 export function getUserSupabaseUsedBytes(books: BookRecord[], uid: string): number {
   return books
@@ -171,8 +171,8 @@ export async function resolveCoverUrl(book: {
 
 /**
  * Upload once to either:
- *  - Central Supabase Storage (`10 MB` per-user quota enforced in both UI and Postgres trigger)
- *  - User's own Google Drive (`Folio Reader` folder, `drive.file` scope — exempt from 10 MB quota!)
+ *  - Central Supabase Storage (per-user quota enforced here and in Postgres)
+ *  - User's own Google Drive (`Folio Reader` folder, `drive.file` scope, exempt from the cloud quota)
  */
 export async function uploadBook(
   file: File,
@@ -203,34 +203,26 @@ export async function uploadBook(
 
   if (useCloud && chosenProvider === 'gdrive' && !hasGoogleDriveToken()) {
     throw new Error(
-      'Google Drive is not connected right now. Click "Reconnect Google Drive" in Account & Storage, or switch back to Supabase Cloud (10 MB).'
+      'Google Drive is not connected right now. Click "Reconnect Google Drive" in Account & Storage, or switch back to Folio Cloud.'
     )
   }
 
   // Enforce quota upfront with a clear, friendly error before parsing
+  if (file.size <= 0 || file.size > MAX_BOOK_BYTES) {
+    throw new Error(`File must be between 1 byte and ${formatBytes(MAX_BOOK_BYTES)}.`)
+  }
   if (useCloud && chosenProvider === 'supabase') {
-    if (file.size <= 0 || file.size > USER_SUPABASE_QUOTA_BYTES) {
-      throw new Error(
-        `File exceeds your 10 MB Supabase Storage limit. ${
-          user.provider === 'google'
-            ? 'Switch storage to "My Google Drive" in Account & Storage to use your 15 GB Drive.'
-            : 'Choose a smaller file or free up space by deleting an old book.'
-        }`
-      )
-    }
     const usedBytes = getUserSupabaseUsedBytes(existingBooks, user.uid)
     if (usedBytes + file.size > USER_SUPABASE_QUOTA_BYTES) {
       const remainingMb = Math.max(0, (USER_SUPABASE_QUOTA_BYTES - usedBytes) / (1024 * 1024)).toFixed(1)
       throw new Error(
-        `Not enough cloud storage (${remainingMb} MB left of your 10 MB limit). ${
+        `Not enough cloud storage (${remainingMb} MB left of your ${formatBytes(USER_SUPABASE_QUOTA_BYTES)} limit). ${
           user.provider === 'google'
             ? 'Switch to Google Drive storage in Account & Storage or delete an older upload.'
             : 'Delete an older uploaded book to free up space.'
         }`
       )
     }
-  } else if (file.size <= 0 || file.size > MAX_GDRIVE_BOOK_BYTES) {
-    throw new Error('File must be between 1 byte and 100 MB.')
   }
 
   callbacks.onStatus?.('parsing')
@@ -340,7 +332,7 @@ export async function uploadBook(
     }
   }
 
-  // Insert central `books` row (Postgres trigger enforces 10 MB quota for `storage_provider = 'supabase'`)
+  // Postgres also checks the per-user quota for Supabase uploads.
   const { error: insertErr } = await supabase.from('books').insert({
     id: bookId,
     title: bookRecord.title,
@@ -449,7 +441,7 @@ export async function getOrDownloadBookBlob(
     blob = await downloadBlobFromGoogleDrive(book.storagePath)
   } else {
     onProgress?.('Downloading from cloud library…')
-    blob = await downloadBlobFromStorage(book.storagePath)
+    blob = await downloadBlobFromStorage(book.storagePath, book.fileSizeBytes)
   }
 
   await localDb.bookBlobs.put({
@@ -501,7 +493,7 @@ export async function deleteBookEverywhere(book: BookRecord, user: AppUser): Pro
   if (book.storageProvider === 'gdrive' || book.storagePath?.startsWith('gdrive://')) {
     if (book.storagePath) fileDeletes.push(deleteFileFromGoogleDrive(book.storagePath))
   } else {
-    if (book.storagePath) fileDeletes.push(deleteFileFromStorage(book.storagePath))
+    if (book.storagePath) fileDeletes.push(deleteFileFromStorage(book.storagePath, book.fileSizeBytes))
     if (book.coverPath) fileDeletes.push(deleteFileFromStorage(book.coverPath))
   }
   await Promise.all(fileDeletes)

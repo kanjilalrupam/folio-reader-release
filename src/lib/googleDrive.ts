@@ -1,7 +1,7 @@
 /**
  * Optional Google Drive Storage adapter (uses `drive.file` non-sensitive OAuth scope).
  * Files are uploaded into a dedicated `Folio Reader` folder in the signed-in user's
- * own Google Drive — completely exempt from the 10 MB Supabase Storage quota!
+ * own Google Drive, exempt from the Folio Cloud quota.
  */
 
 const TOKEN_STORAGE_KEY = 'folio-gdrive-token'
