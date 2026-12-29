@@ -13,6 +13,7 @@ import {
 import { formatRelativeTime } from '../lib/crypto'
 import { useAppStore } from '../store/useAppStore'
 import type { BookRecord, BookStatus } from '../types'
+import { useDeviceBooks } from '../lib/useDeviceBooks'
 import { BookCard } from './BookCard'
 
 interface LibraryViewProps {
@@ -36,6 +37,7 @@ export function LibraryView({
   onTriggerUpload,
 }: LibraryViewProps) {
   const books = useAppStore((s) => s.books)
+  const deviceBooks = useDeviceBooks()
   const booksLoading = useAppStore((s) => s.booksLoading)
   const user = useAppStore((s) => s.user)
 
@@ -309,7 +311,7 @@ export function LibraryView({
           {filteredBooks.map((book) => (
             <BookCard
               key={book.id}
-              book={book}
+              book={{ ...book, cachedLocally: deviceBooks.has(book.id) }}
               currentUid={user?.uid || ''}
               layout="grid"
               onOpen={onOpenBook}
@@ -325,7 +327,7 @@ export function LibraryView({
           {filteredBooks.map((book) => (
             <BookCard
               key={book.id}
-              book={book}
+              book={{ ...book, cachedLocally: deviceBooks.has(book.id) }}
               currentUid={user?.uid || ''}
               layout="list"
               onOpen={onOpenBook}

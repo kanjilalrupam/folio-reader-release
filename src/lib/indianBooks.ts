@@ -10,17 +10,18 @@ export interface Release {
   author: string
   year: number
   category?: 'Fiction' | 'Nonfiction'
+  languages?: string[]
   work?: string
 }
 
 export const recentPicks: Release[] = [
-  { title: 'Heart Lamp', author: 'Banu Mushtaq', year: 2025, category: 'Fiction' },
-  { title: '12 Years: My Messed-Up Love Story', author: 'Chetan Bhagat', year: 2025, category: 'Fiction' },
-  { title: 'Build an Epic Career', author: 'Ankur Warikoo', year: 2025, category: 'Nonfiction' },
-  { title: 'The Loneliness of Sonia and Sunny', author: 'Kiran Desai', year: 2025, category: 'Fiction' },
-  { title: 'Gods, Guns and Missionaries', author: 'Manu S. Pillai', year: 2024, category: 'Nonfiction' },
-  { title: 'A Wonderland of Words', author: 'Shashi Tharoor', year: 2024, category: 'Nonfiction' },
-  { title: 'Make Epic Money', author: 'Ankur Warikoo', year: 2024, category: 'Nonfiction' },
+  { title: 'Heart Lamp', author: 'Banu Mushtaq', year: 2025, languages: ['en'], category: 'Fiction' },
+  { title: '12 Years: My Messed-Up Love Story', author: 'Chetan Bhagat', year: 2025, languages: ['en'], category: 'Fiction' },
+  { title: 'Build an Epic Career', author: 'Ankur Warikoo', year: 2025, languages: ['en'], category: 'Nonfiction' },
+  { title: 'The Loneliness of Sonia and Sunny', author: 'Kiran Desai', year: 2025, languages: ['en'], category: 'Fiction' },
+  { title: 'Gods, Guns and Missionaries', author: 'Manu S. Pillai', year: 2024, languages: ['en'], category: 'Nonfiction' },
+  { title: 'A Wonderland of Words', author: 'Shashi Tharoor', year: 2024, languages: ['en'], category: 'Nonfiction' },
+  { title: 'Make Epic Money', author: 'Ankur Warikoo', year: 2024, languages: ['en'], category: 'Nonfiction' },
 ]
 
 export function releaseLink(book: Release) {
@@ -41,6 +42,7 @@ interface Work {
   title?: string
   author_name?: string[]
   first_publish_year?: number
+  language?: string[]
   subject?: string[]
 }
 
@@ -49,7 +51,7 @@ export async function fetchRecentReleases(signal: AbortSignal): Promise<Release[
   const authors = indianAuthors.map((name) => 'author:"' + name + '"').join(' OR ')
   const params = new URLSearchParams({
     q: '(' + authors + ') AND first_publish_year:[' + (year - 2) + ' TO ' + year + ']',
-    fields: 'key,title,author_name,first_publish_year,subject',
+    fields: 'key,title,author_name,first_publish_year,subject,language',
     sort: 'new',
     limit: '60',
   })
@@ -63,7 +65,7 @@ export async function fetchRecentReleases(signal: AbortSignal): Promise<Release[
   for (const doc of docs) {
     const date = doc.first_publish_year
     const author = indianAuthors.find((name) => doc.author_name?.includes(name))
-    if (!author || !doc.title || !date || date < year - 2 || date > year ||
+    if (!author || !doc.title || !date || !Number.isInteger(date) || date < year - 2 || date > year ||
         !doc.key || !/^\/works\/OL\d+W$/.test(doc.key)) continue
     if (seen.has(doc.key)) continue
     seen.add(doc.key)
@@ -74,8 +76,11 @@ export async function fetchRecentReleases(signal: AbortSignal): Promise<Release[
         ? 'Fiction' : undefined
     const previous = releases.find((book) => book.author === author &&
       book.title.toLowerCase().split(':')[0] === title.toLowerCase().split(':')[0])
-    if (previous) previous.work = doc.key
-    else releases.push({ author, title, year: date, category, work: doc.key })
+    const languages = doc.language?.filter((code) => /^[a-z]{2,3}$/.test(code))
+    if (previous) {
+      previous.work = doc.key
+      if (languages?.length) previous.languages = languages
+    } else releases.push({ author, title, year: date, category, languages, work: doc.key })
   }
   return releases.sort((a, b) => b.year - a.year)
 }

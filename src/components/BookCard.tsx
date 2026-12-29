@@ -79,7 +79,7 @@ export function BookCard({
           title="Available offline on this device"
         >
           <CheckCircle2 className="h-2.5 w-2.5" />
-          Offline
+          Available offline
         </span>
       )
     }
@@ -93,6 +93,13 @@ export function BookCard({
       </span>
     )
   }
+
+  const downloadAction = !book.cachedLocally && book.storagePath && (
+    <button type="button" className="mt-1 text-left text-xs font-medium text-amber-800 hover:underline"
+      onClick={(event) => { event.stopPropagation(); onDownload(book) }}>
+      Download to this device
+    </button>
+  )
 
   const menu = menuOpen && (
     <>
@@ -126,7 +133,7 @@ export function BookCard({
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-paper-900 hover:bg-paper-100"
           >
             <Download className="h-3.5 w-3.5" />
-            Save for Offline
+            Download to this device
           </button>
         )}
         {book.cachedLocally && book.storagePath && (
@@ -226,6 +233,7 @@ export function BookCard({
             </div>
           </div>
 
+          {downloadAction}
           <div className="mt-3 flex items-center gap-3">
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-paper-100">
               <div
@@ -301,6 +309,7 @@ export function BookCard({
         </h3>
         <p className="mt-0.5 line-clamp-1 text-[11px] text-paper-700">{book.author}</p>
 
+        {downloadAction}
         <div className="mt-auto pt-2.5">
           <div className="h-1 w-full overflow-hidden rounded-full bg-paper-100">
             <div

@@ -43,7 +43,6 @@ export function App() {
   const authReady = useAppStore((s) => s.authReady)
   const activeTab = useAppStore((s) => s.activeTab)
   const activeBook = useAppStore((s) => s.activeBook)
-  const books = useAppStore((s) => s.books)
 
   const setUser = useAppStore((s) => s.setUser)
   const setAuthReady = useAppStore((s) => s.setAuthReady)
@@ -358,7 +357,7 @@ export function App() {
     try {
       addToast({ text: `Downloading "${book.title}" for offline reading…`, type: 'info' })
       await getOrDownloadBookBlob(book)
-      setBooks(books.map((b) => (b.id === book.id ? { ...b, cachedLocally: true } : b)))
+      setBooks(useAppStore.getState().books.map((b) => (b.id === book.id ? { ...b, cachedLocally: true } : b)))
       addToast({ text: `"${book.title}" saved offline.`, type: 'success' })
     } catch (err) {
       addToast({
@@ -370,7 +369,7 @@ export function App() {
 
   const handleRemoveCache = async (book: BookRecord) => {
     await removeLocalBookCache(book.id)
-    setBooks(books.map((b) => (b.id === book.id ? { ...b, cachedLocally: false } : b)))
+    setBooks(useAppStore.getState().books.map((b) => (b.id === book.id ? { ...b, cachedLocally: false } : b)))
     addToast({ text: `Removed local copy of "${book.title}". Still safe in cloud.`, type: 'info' })
   }
 
@@ -546,7 +545,7 @@ export function App() {
               onTriggerUpload={() => fileInputRef.current?.click()}
             />
           ) : activeTab === 'store' ? (
-            <StoreView key={user.uid} user={user} onOpenBook={handleOpenBook} />
+            <StoreView key={user.uid} user={user} onDownloadBook={handleDownloadBook} onOpenBook={handleOpenBook} />
           ) : (
             <HistoryView
               onResumeBook={handleOpenBook}

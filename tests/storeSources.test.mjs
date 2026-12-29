@@ -171,3 +171,18 @@ test('storeCoverUrl and fetchStoreCover resolve real covers and gracefully handl
   assert.equal(blob.type, 'image/png')
   assert.equal(await fetchStoreCover(seBook, new AbortController().signal), null)
 })
+
+test('work groups preserve source editions, library listings and distinct authors across scripts', async () => {
+  const { groupEditions, catalogId } = await import('../src/lib/storeEditions.ts')
+  const gutenberg = featured.find(book => book.id === '1342')
+  const standard = standardFeatured.find(book => book.title === gutenberg.title)
+  const listing = { key: '/works/OL66554W', title: gutenberg.title.toUpperCase(), author: gutenberg.author }
+  const groups = groupEditions([
+    standard, gutenberg, listing, gutenberg,
+    { ...gutenberg, id: '2', author: 'Another author' },
+    { ...gutenberg, id: '3', title: 'गोदान', author: 'प्रेमचंद' },
+    { ...gutenberg, id: '4', title: 'गबन', author: 'प्रेमचंद' },
+  ])
+  assert.equal(groups.length, 4)
+  assert.deepEqual(groups[0].editions.map(catalogId), [standard.id, '1342', listing.key])
+})

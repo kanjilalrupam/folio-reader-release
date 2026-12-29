@@ -103,7 +103,7 @@ export function StoreSources({ activeSource, searchTerm, onSelectSource }: Store
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 rounded-lg border border-paper-300 bg-white px-3 py-1.5 text-xs font-medium text-paper-900 transition hover:border-paper-700 hover:bg-paper-50"
                   >
-                    {externalText}
+                    {externalText} {source.name}
                     <ArrowUpRight className="h-3.5 w-3.5 text-paper-700" />
                   </a>
                 )}

@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { liveQuery } from 'dexie'
+import { catalogId, groupEditions, type CatalogEdition } from '../lib/storeEditions'
+import { useDeviceBooks } from '../lib/useDeviceBooks'
 import { ArrowRight, BookOpen, ChevronDown, Cloud, Download, ExternalLink, HardDrive, Loader2, RefreshCw, Search } from 'lucide-react'
 import {
   discoverFormats, downloadEdition, editionKey, featured, fetchStoreCover, isStandardBook, knownFormats, searchStore, storeCoverUrl, type StoreBook,
@@ -7,6 +10,7 @@ import { searchOpenLibrary, type OpenLibraryAccess, type OpenLibraryResult } fro
 import { searchStandardEbooks, standardEbookUrl, standardFeatured } from '../lib/standardEbooks'
 import type { StoreSourceFilter } from '../lib/storeSources'
 import { IndianReleases } from './IndianReleases'
+import { SaveCatalogLink } from './SaveCatalogLink'
 import { StoreSources } from './StoreSources'
 import { indianAuthors, matchesRelease, recentPicks } from '../lib/indianBooks'
 import { getPreferredStorageProvider, localDb, setPreferredStorageProvider } from '../lib/db'
@@ -33,24 +37,16 @@ const colors = ['#763e43', '#24514b', '#364766', '#96522b', '#563c58', '#45606c'
 const initialFeaturedCount = 12
 
 const olAccessLabel: Record<OpenLibraryAccess, string> = {
-  public: 'Read free',
-  borrowable: 'Borrow',
-  preview: 'Preview',
-  catalog: 'Catalog',
+  public: 'Read on Open Library',
+  borrowable: 'Borrow on Open Library',
+  preview: 'Check access on Open Library',
+  catalog: 'View on Open Library',
 }
 
 function hashString(value: string) {
   let hash = 0
   for (let i = 0; i < value.length; i++) hash = (hash * 31 + value.charCodeAt(i)) >>> 0
   return hash
-}
-
-function editionDedupeKey(book: StoreBook) {
-  return (book.title + '|' + book.author)
-    .toLowerCase()
-    .replace(/[’'`]/g, '')
-    .replace(/[^a-z0-9|]+/g, ' ')
-    .trim()
 }
 
 function shortEditionTag(book: StoreBook) {
@@ -91,7 +87,7 @@ function Cover({ book }: { book: StoreBook }) {
   )
 }
 
-function OpenLibraryCover({ item }: { item: OpenLibraryResult }) {
+function OpenLibraryCover({ item }: { item: OpenLibraryResult & { site?: string } }) {
   const [failed, setFailed] = useState(false)
   const num = hashString(item.key)
   if (item.coverUrl && !failed) {
@@ -116,7 +112,7 @@ function OpenLibraryCover({ item }: { item: OpenLibraryResult }) {
           <path key={i} d={`M0 ${36 + i * 2} Q20 ${16 + num % 18 + i * 3} 40 ${40 + i * 2} T80 ${30 + i * 2}`} />
         ))}
       </svg>
-      <span className="font-serif text-[9px] tracking-wider sm:text-[10px] sm:tracking-widest">{item.year ?? 'Open Lib'}</span>
+      <span className="font-serif text-[9px] tracking-wider sm:text-[10px] sm:tracking-widest">{item.year ?? (item.site ? 'Book link' : 'Open Lib')}</span>
     </div>
   )
 }
@@ -148,15 +144,47 @@ function sourceInfo(book: StoreBook) {
 
 interface StoreProps {
   user: AppUser
+  onDownloadBook: (book: BookRecord) => Promise<void>
   onOpenBook: (book: BookRecord) => void
 }
 
-export function StoreView({ user, onOpenBook }: StoreProps) {
+export function StoreView({ user, onOpenBook, onDownloadBook }: StoreProps) {
   const online = useAppStore((s) => s.isOnline)
   const library = useAppStore((s) => s.books)
   const settingsOpen = useAppStore((s) => s.settingsModalOpen)
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
   const addToast = useAppStore((s) => s.addToast)
+  const deviceBooks = useDeviceBooks()
+  const [readingList, setReadingList] = useState<CatalogEdition[]>([])
+  const [listOpen, setListOpen] = useState(false)
+  const [inAppOnly, setInAppOnly] = useState(false)
+  const [selected, setSelected] = useState<Record<string, string>>({})
+  const listPrefix = 'reading-list:' + user.uid + ':'
+  useEffect(() => {
+    const subscription = liveQuery(() => localDb.meta.where('key').startsWith(listPrefix).toArray()).subscribe({
+      next: rows => setReadingList(rows.map(row => row.value as CatalogEdition)),
+      error: () => setError('Could not load your reading list on this device.'),
+    })
+    return () => subscription.unsubscribe()
+  }, [listPrefix])
+
+  function saveAction(edition: CatalogEdition) {
+    const id = catalogId(edition)
+    const included = readingList.some(item => catalogId(item) === id)
+    async function toggle() {
+      try {
+        if (included) await localDb.meta.delete(listPrefix + id)
+        else await localDb.meta.put({ key: listPrefix + id, value: edition })
+      } catch {
+        setError('Could not update your reading list. Check your device storage and try again.')
+      }
+    }
+    return <button type="button" aria-pressed={included} onClick={() => void toggle()}
+      className="mt-2 text-left text-xs font-medium text-amber-800 hover:underline">
+      {included ? 'Remove from reading list' : 'Save for later'}
+    </button>
+  }
+
   const [query, setQuery] = useState('')
   const [source, setSource] = useState<StoreSourceFilter>('all')
   const [genre, setGenre] = useState('All')
@@ -185,38 +213,39 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
     recentPicks.some((book) => matchesRelease(book, activeTerm)) ||
     indianAuthors.some((author) => author.toLowerCase().includes(activeTerm.toLowerCase()))
   )
-  const showReleases = (isOpenLibrary && (!olResults || indianSearch)) || (!isOpenLibrary && format === 'all' && (india || indianSearch))
+  const showReleases = !inAppOnly && !listOpen && ((isOpenLibrary && (!olResults || indianSearch)) || (!isOpenLibrary && format === 'all' && (india || indianSearch)))
 
-  const formatsFor = (book: StoreBook) => knownFormats(book) ?? discovered[book.id]
+  function formatsFor(book: StoreBook) {
+    const formats = knownFormats(book) ?? discovered[book.id]
+    if (formats?.length) return formats
+    const imported = (['epub', 'pdf'] as const).filter(kind =>
+      library.some(item => item.id === saved.get(editionKey(book, kind)) && item.inMyLibrary))
+    return imported.length ? imported : formats
+  }
 
   const baseSelection = isOpenLibrary ? [] : (results?.books ?? allCatalog.filter((book) =>
     matchesSource(book, source) &&
     (genre === 'All' || (book.genre === genre && (!india || matchesRelease({ ...book, category: 'Nonfiction' }, query))))
   ))
 
-  const formatFiltered = baseSelection.filter((book) => format === 'all' || formatsFor(book)?.includes(format))
-
-  // In "All" browse mode, hide duplicate editions of the same title so the shelf stays calm.
-  const deduped = (() => {
-    if (results || source !== 'all') return formatFiltered
-    const seen = new Set<string>()
-    return formatFiltered.filter((book) => {
-      const key = editionDedupeKey(book)
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-  })()
-
-  const canCollapse = !results && !showReleases && genre === 'All' && deduped.length > initialFeaturedCount
+  const candidates: CatalogEdition[] = listOpen ? readingList : [
+    ...baseSelection,
+    ...(isOpenLibrary || source === 'all' && results ? olResults?.books ?? [] : []),
+  ]
+  const deduped = groupEditions(candidates.filter(edition => {
+    if ('key' in edition) return !inAppOnly && (format === 'all' || isOpenLibrary)
+    const formats = formatsFor(edition)
+    return (!inAppOnly || !!formats?.length) && (format === 'all' || formats?.includes(format))
+  }))
+  const canCollapse = !listOpen && !isOpenLibrary && !results && !showReleases && genre === 'All' && deduped.length > initialFeaturedCount
   const books = canCollapse && !showAllBooks ? deduped.slice(0, initialFeaturedCount) : deduped
-  const checking = baseSelection.some((book) => formatsFor(book) === undefined)
-  const hasActiveFilters = genre !== 'All' || format !== 'all'
+  const checking = online && candidates.some(book => !('key' in book) && formatsFor(book) === undefined)
+  const hasActiveFilters = inAppOnly || genre !== 'All' || format !== 'all'
 
   useEffect(() => {
-    if (!results) return
+    if (!online || (!results && !listOpen)) return
     const controller = new AbortController()
-    const pending = results.books.filter((book) => !knownFormats(book))
+    const pending = (listOpen ? readingList.filter((item): item is StoreBook => !('key' in item)) : results!.books).filter((book) => !knownFormats(book))
     // Limit concurrent rights/format lookups. Never download books just to display a page.
     async function worker() {
       while (!controller.signal.aborted) {
@@ -231,7 +260,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
     }
     for (let i = 0; i < 3; i++) void worker()
     return () => controller.abort()
-  }, [results])
+  }, [results, listOpen, readingList, online])
 
   useEffect(() => {
     void localDb.meta.where('key').startsWith(prefix).toArray().then((rows) => {
@@ -287,12 +316,15 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
   }
 
   function resetFilters() {
+    setInAppOnly(false)
     setGenre('All')
     setFormat('all')
     setShowAllBooks(false)
   }
 
   function selectSource(next: StoreSourceFilter) {
+    setListOpen(false)
+    if (next === 'openlibrary') { setFormat('all'); setInAppOnly(false) }
     request.current?.abort()
     setSearching(false)
     setError('')
@@ -365,10 +397,11 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
         return
       }
 
-      // All sources: query Project Gutenberg (+ publisher books) and Standard Ebooks together.
-      const [mainRes, seRes] = await Promise.allSettled([
+      // Keep results from available catalogs when another source fails.
+      const [mainRes, seRes, olRes] = await Promise.allSettled([
         searchStore(term, page, signal),
         searchStandardEbooks(term, page, signal),
+        searchOpenLibrary(term, page, signal),
       ])
       if (controller.signal.aborted) return
       const mainBooks = mainRes.status === 'fulfilled' ? mainRes.value.books : []
@@ -376,17 +409,20 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
       const combined = [...seBooks.slice(0, 4), ...mainBooks, ...seBooks.slice(4)]
       const hasNext =
         (mainRes.status === 'fulfilled' && mainRes.value.hasNext) ||
-        (seRes.status === 'fulfilled' && seRes.value.hasNext)
+        (seRes.status === 'fulfilled' && seRes.value.hasNext) ||
+        (olRes.status === 'fulfilled' && olRes.value.hasNext)
 
-      if (!combined.length && mainRes.status === 'rejected' && seRes.status === 'rejected') {
+      if (!combined.length && mainRes.status === 'rejected' && seRes.status === 'rejected' && olRes.status === 'rejected') {
         throw mainRes.reason
       }
       let warning = mainRes.status === 'fulfilled' ? (mainRes.value.warning ?? '') : ''
-      if (!warning && (mainRes.status === 'rejected' || seRes.status === 'rejected')) {
-        warning = mainRes.status === 'rejected'
-          ? 'Project Gutenberg search is busy. Showing Standard Ebooks matches.'
-          : 'Standard Ebooks search is busy. Showing Project Gutenberg matches.'
-      }
+      const unavailable = [
+        mainRes.status === 'rejected' && 'Project Gutenberg',
+        seRes.status === 'rejected' && 'Standard Ebooks',
+        olRes.status === 'rejected' && 'Open Library',
+      ].filter(Boolean)
+      if (unavailable.length) warning = [warning, 'Search unavailable for ' + unavailable.join(', ') + '.'].filter(Boolean).join(' ')
+      setOlResults(olRes.status === 'fulfilled' ? { ...olRes.value, term, page } : undefined)
       setDiscovered({})
       setResults({ books: combined, hasNext, term, page })
       setError(warning)
@@ -456,8 +492,8 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
     }
   }
 
-  const activePagination = isOpenLibrary ? olResults : results
-  const headingText = showReleases
+  const activePagination = listOpen ? undefined : isOpenLibrary ? olResults : results
+  const headingText = listOpen ? 'Reading list' : isOpenLibrary ? (olResults ? `Open Library results for “${olResults.term}”` : 'Open Library') : showReleases
     ? 'Read in Chapter Connect'
     : results
       ? `Results for “${results.term}”`
@@ -477,7 +513,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
             <h1 className="mt-0.5 font-serif text-2xl leading-tight sm:text-3xl">Book Store</h1>
           </div>
 
-          <form
+          {!listOpen && <form
             className="flex w-full items-center gap-2 rounded-xl bg-white p-1.5 pl-3 text-paper-900 focus-within:ring-2 focus-within:ring-amber-300 sm:max-w-md lg:max-w-lg"
             onSubmit={(event) => { event.preventDefault(); if (!busy && online) void search(query.trim()) }}
           >
@@ -504,7 +540,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
                 {searching ? 'Searching…' : 'Search'}
               </button>
             )}
-          </form>
+          </form>}
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-relaxed text-paper-200/90">
           <p>
@@ -594,10 +630,15 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
         <div
           className="no-scrollbar flex flex-1 items-center gap-5 overflow-x-auto pr-8 sm:pr-0"
           role="group"
-          aria-label="Book source"
+          aria-label="Store sections"
         >
+          <button disabled={!!busy} aria-pressed={listOpen}
+            onClick={() => { selectSource('all'); setFormat('all'); setInAppOnly(false); setListOpen(true) }}
+            className="shrink-0 pb-2.5 text-xs font-semibold aria-pressed:underline sm:text-sm">
+            Reading list ({readingList.length})
+          </button>
           {sourceTabs.map((tab) => {
-            const active = source === tab.id
+            const active = !listOpen && source === tab.id
             return (
               <button
                 key={tab.id}
@@ -631,7 +672,16 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
       </div>
 
       {/* Unified Secondary Filter Bar */}
-      {!isOpenLibrary ? (
+      <label className="my-3 inline-flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" checked={inAppOnly} disabled={!!busy} onChange={event => {
+          if (isOpenLibrary && event.target.checked) {
+            selectSource('all')
+            if (query.trim()) void search(query.trim(), 1, 'all')
+          }
+          setInAppOnly(event.target.checked)
+        }} /> Read in app
+      </label>
+      {!listOpen && (!isOpenLibrary ? (
         <div className="my-3.5 sm:my-4">
           {/* Mobile: compact 2-select row (saves 5 lines of pills) */}
           <div className="flex items-center gap-2 sm:hidden">
@@ -726,7 +776,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
             </button>
           )}
         </div>
-      )}
+      ))}
 
       {!online && <p role="status" className="mb-3 text-xs text-paper-700">Offline. Connect to search and download new books.</p>}
       {error && (
@@ -734,67 +784,27 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
           {error}<button className="shrink-0 font-semibold" onClick={() => setError('')}>Dismiss</button>
         </div>
       )}
-      {showReleases && <IndianReleases term={india ? query : activeTerm ?? ''} online={online} />}
+      {showReleases && <IndianReleases term={india ? query : activeTerm ?? ''} online={online} saveAction={saveAction} />}
 
-      {isOpenLibrary ? (
-        <>
-          {olResults && (
-            <>
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 aria-live="polite" className="break-words font-serif text-lg font-semibold sm:text-xl">
-                  Open Library results for “{olResults.term}”
-                </h2>
-                <span className="text-xs text-paper-700">Page {olResults.page}</span>
-              </div>
-              {!olResults.books.length && (
-                <p className="py-10 text-center text-sm text-paper-700">No Open Library matches. Try another title or author.</p>
-              )}
-              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                {olResults.books.map((item) => (
-                  <article key={item.key} className="flex gap-3.5 rounded-2xl border border-paper-200 bg-white p-3.5 transition hover:border-paper-300 sm:gap-4 sm:p-4">
-                    <OpenLibraryCover item={item} />
-                    <div className="flex min-w-0 flex-1 flex-col items-start">
-                      <span className="inline-flex items-center rounded-full bg-paper-100 px-2 py-0.5 text-[10px] font-medium text-paper-700">
-                        {olAccessLabel[item.access]}
-                      </span>
-                      <h3 className="mt-1.5 line-clamp-2 break-words font-serif text-[15px] font-semibold leading-snug text-paper-900" title={item.title}>
-                        {item.title}
-                      </h3>
-                      <p className="mt-0.5 line-clamp-1 break-words text-xs text-paper-700" title={item.author}>
-                        {item.author}{item.year ? ' · ' + item.year : ''}
-                      </p>
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-auto inline-flex items-center gap-1.5 rounded-lg border border-paper-200 bg-paper-50 px-3 py-1.5 text-xs font-semibold text-paper-900 transition hover:border-paper-400 hover:bg-amber-100"
-                      >
-                        Open
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </>
-          )}
-        </>
-      ) : (
-        <>
+      {(listOpen || !isOpenLibrary || olResults) && <>
           {(!showReleases || !!books.length) && (
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
               <h2 aria-live="polite" className="break-words font-serif text-lg font-semibold sm:text-xl">
                 {headingText}
               </h2>
               <span className="text-xs text-paper-700">
-                {results ? `Page ${results.page}` : `${deduped.length} ${deduped.length === 1 ? 'book' : 'books'}`}
+                {activePagination ? `Page ${activePagination.page}` : `${deduped.length} ${deduped.length === 1 ? 'book' : 'books'}`}
                 {checking && ' · Checking…'}
               </span>
             </div>
           )}
+          {listOpen && <div>
+            <p className="text-xs text-paper-700">Saved on this device. Add a title from another catalog using its book link.</p>
+            <SaveCatalogLink onSave={async item => { await localDb.meta.put({ key: listPrefix + catalogId(item), value: item }) }} />
+          </div>}
           {!showReleases && !books.length && !checking && (
             <p className="py-12 text-center text-sm text-paper-700">
-              {source === 'standard' && format === 'pdf'
+              {listOpen && !readingList.length ? 'Your reading list is empty. Choose Save for later on a Store title.' : source === 'standard' && format === 'pdf'
                 ? 'Standard Ebooks offers proofread EPUB editions. Switch to All formats or EPUB.'
                 : format === 'all'
                   ? 'No matches. Try a different title or author.'
@@ -802,11 +812,35 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
             </p>
           )}
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {books.map((book) => {
+            {books.map(({ key: workKey, editions }) => {
+              const book = editions.find(item => catalogId(item) === selected[workKey]) ?? editions[0]
+              const picker = editions.length > 1 && <label className="mt-2 grid max-w-full gap-1 text-xs">
+                Edition
+                <select aria-label={'Edition of ' + book.title} value={catalogId(book)} disabled={!!busy}
+                  onChange={event => setSelected({ ...selected, [workKey]: event.target.value })}
+                  className="max-w-full rounded border border-paper-200 p-1">
+                  {editions.map(item => <option key={catalogId(item)} value={catalogId(item)}>
+                    {'key' in item ? item.site ?? 'Open Library' : sourceInfo(item).name + ' · ' + (formatsFor(item)?.join(' / ').toUpperCase() ?? 'Check formats')}
+                  </option>)}
+                </select>
+              </label>
+              if ('key' in book) return <article key={workKey} className="flex gap-3.5 rounded-2xl border border-paper-200 bg-white p-4">
+                <OpenLibraryCover key={book.key} item={book} />
+                <div className="flex min-w-0 flex-col items-start">
+                  <span className="text-xs text-paper-700">{book.site ?? 'Open Library'}</span>
+                  <h3 className="font-serif font-semibold">{book.title}</h3>
+                  <p className="text-xs text-paper-700">{book.author}{book.year && ' · ' + book.year}</p>
+                  {picker}
+                  <a href={book.url} target="_blank" rel="noreferrer" className="mt-2 text-xs font-semibold hover:underline">
+                    {book.site ? 'Visit ' + book.site : olAccessLabel[book.access]} ↗
+                  </a>
+                  {saveAction(book)}
+                </div>
+              </article>
               const formats = formatsFor(book)
               const { name: sourceName, url } = sourceInfo(book)
               return (
-                <article key={book.id} className="flex gap-3.5 rounded-2xl border border-paper-200 bg-white p-3.5 transition hover:border-paper-300 sm:gap-4 sm:p-4">
+                <article key={workKey} className="flex gap-3.5 rounded-2xl border border-paper-200 bg-white p-3.5 transition hover:border-paper-300 sm:gap-4 sm:p-4">
                   <Cover book={book} />
                   <div className="flex min-w-0 flex-1 flex-col items-start">
                     <a
@@ -828,9 +862,10 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
                     <p className="mt-1.5 text-[10px] text-paper-700/75">
                       {shortEditionTag(book)}
                     </p>
+                    {picker}
                     <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
                       {formats === undefined ? (
-                        <span className="text-xs text-paper-700">Checking formats…</span>
+                        <span className="text-xs text-paper-700">{online ? 'Checking formats…' : 'Connect to check formats'}</span>
                       ) : !formats?.length ? (
                         <span className="text-xs text-paper-700">No verified download</span>
                       ) : formats.filter((kind) => format === 'all' || kind === format).map((kind) => {
@@ -841,11 +876,10 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
                         const label = kind === 'pdf' && 'assets' in book && book.pdfSample
                           ? 'PDF sample' : kind.toUpperCase()
                         return (
-                          <button
-                            key={kind}
+                          <span key={kind} className="inline-flex flex-col items-start gap-1"><button
                             onClick={() => void read(book, kind, existing)}
-                            aria-label={(existing ? 'Open ' : 'Save and read ') + label + ' of ' + book.title}
-                            disabled={!!busy || searching || (!online && !existing?.cachedLocally)}
+                            aria-label={'Read ' + label + ' of ' + book.title}
+                            disabled={!!busy || searching || (!online && !(existing && deviceBooks.has(existing.id)))}
                             className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-60 ${
                               existing
                                 ? 'bg-paper-900 text-paper-50 hover:bg-paper-800'
@@ -853,11 +887,20 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
                             }`}
                           >
                             <Icon className={'h-3.5 w-3.5 ' + (loading ? 'animate-spin' : '')} />
-                            {loading ? 'Preparing…' : existing ? 'Open ' + label : label}
+                            {loading ? 'Preparing…' : 'Read ' + label}
                           </button>
+                          {existing && (deviceBooks.has(existing.id) ? <small>Available offline</small> :
+                            existing.storagePath && <button type="button" disabled={!online || !!busy}
+                              className="text-xs text-amber-800 hover:underline disabled:opacity-60"
+                              onClick={async () => {
+                                setBusy('download:' + key)
+                                try { await onDownloadBook(existing) } finally { setBusy('') }
+                              }}>Download to this device</button>)}
+                          </span>
                         )
                       })}
                     </div>
+                    {saveAction(book)}
                   </div>
                 </article>
               )
@@ -875,8 +918,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
               </button>
             </div>
           )}
-        </>
-      )}
+        </>}
 
       {activePagination && (activePagination.page > 1 || activePagination.hasNext) && (
         <div className="mt-5 flex justify-center gap-4 text-xs font-semibold">
@@ -890,11 +932,11 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
         </div>
       )}
 
-      <StoreSources
+      {!listOpen && !inAppOnly && <StoreSources
         activeSource={source}
         searchTerm={activeTerm ?? query}
         onSelectSource={selectSource}
-      />
+      />}
     </main>
   )
 }
