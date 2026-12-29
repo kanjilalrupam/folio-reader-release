@@ -49,7 +49,9 @@ export default defineConfig({
       },
       workbox: {
         // Never cache large ebook blobs in Workbox — those live in IndexedDB (Dexie).
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
+        // The PDF.js worker ships as .mjs and is needed to reopen saved PDFs offline.
+        clientsClaim: true,
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2,json}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/__/],

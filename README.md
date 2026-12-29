@@ -9,6 +9,17 @@ An offline-first Progressive Web App ebook reader powered by **React + TypeScrip
 - **Storage bucket** `folio-books` holds objects up to 50 MB. Larger books use two objects, `books/{bookId}.{ext}` and `books/{bookId}.{ext}.part2`, with one catalog entry for the full file size.
 - Apply [the quota migration](supabase/migrations/20261229000000_raise_cloud_quota.sql) to the existing authenticated Supabase project. Storage policies match both parts by book ID. The legacy `storage-setup.sql` grants anonymous access and should not be run on this project.
 
+## Book Store
+
+Choose **Browse free books** on the landing page or **Store** in the app. Browse by genre, filter by **EPUB** or **PDF**, or search by title or author. Select a format on a book to save and open it. Each format has its own library entry and reading progress. Guests save books in the browser. Signed-in readers use their preferred storage and new imports are private.
+
+- **Indian authors** — The Store combines recent fiction and nonfiction picks with a newest-first query to `openlibrary.org` for a selected list of contemporary authors. Results cover first publication years from the current and previous two calendar years. If the request fails, the curated list stays available. Open Library links are external listings. Individual titles may have previews or borrowing options.
+- **Open editions** — The 2025 editions of Sundeep Agarwal’s *Practice Python Projects* and *Understanding Python re(gex)?* come from the author's [Practice Python Projects](https://github.com/learnbyexample/practice_python_projects) and [Python regular expressions](https://github.com/learnbyexample/py_regular_expressions) repositories. Folio adapts their Markdown to text-only EPUBs without illustrations under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Code examples retain the MIT license. The separate PDF previews are author-provided samples.
+- **Project Gutenberg via GITenberg** — Search uses GitHub’s public repository search API (`api.github.com`), which has anonymous rate limits. Folio reads rights and format records from `cdn.jsdelivr.net`. Imports require a record marked public domain in the USA. Check local copyright rules elsewhere. Folio downloads original PDFs when available and converts supported plain text up to 5 MB into EPUBs with the original license.
+- **Green Tea Press and FuturePress** — Selected native EPUBs and PDFs come from pinned revisions on `raw.githubusercontent.com`. The browser checks the file integrity before import. See `src/lib/publisherBooks.ts` for titles, license information and checksums. These curated editions are included in search. Some licenses limit use to noncommercial purposes.
+
+No catalog API key or server proxy is needed. Search results can include unavailable editions. The format filter applies to the current page. Run `node --test tests/bookStore.test.mjs` with Node 24 for offline tests. To check offline reading, use the production PWA, save both formats of *Pride and Prejudice*, then reopen each without a connection.
+
 ## Architecture
 - **`public.books`** — Central catalog (`books/{bookId}.{ext}` & `covers/{bookId}.webp`), globally deduplicated by SHA-256. Shared books are readable by all signed-in users; private books & edits/deletes are uploader-only.
 - **`public.profiles`** — User display name, email, and reading preferences (including `pageFlip`).

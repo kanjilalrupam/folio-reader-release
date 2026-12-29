@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Store,
   UploadCloud,
   User,
   WifiOff,
@@ -144,9 +145,11 @@ export function LandingPage() {
     }
   }
 
-  const enterGuestPreview = () => {
+  const enterGuestPreview = (tab: 'library' | 'store') => {
+    useAppStore.getState().setActiveTab(tab)
     setUser(GUEST_USER)
-    addToast({ text: 'Opened offline guest mode (local browser only).', type: 'info' })
+    window.scrollTo(0, 0)
+    if (tab === 'library') addToast({ text: 'Opened offline guest mode (local browser only).', type: 'info' })
   }
 
   const features = [
@@ -268,6 +271,15 @@ export function LandingPage() {
               tablet, or laptop. Built with realistic 3D page turns, synced reading history, and
               offline caching that keeps working without Wi-Fi.
             </p>
+
+            <button
+              onClick={() => enterGuestPreview('store')}
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-paper-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-paper-800"
+            >
+              <Store className="h-4 w-4 text-amber-300" />
+              Browse free books
+              <ArrowRight className="h-4 w-4" />
+            </button>
 
             {/* Open Book Showcase Card */}
             <div className="mt-8 hidden max-w-xl sm:block">
@@ -516,7 +528,7 @@ export function LandingPage() {
 
                   <button
                     type="button"
-                    onClick={enterGuestPreview}
+                    onClick={() => enterGuestPreview('library')}
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-paper-700 underline-offset-2 hover:text-paper-900 hover:underline"
                   >
                     <HardDrive className="h-3 w-3" />

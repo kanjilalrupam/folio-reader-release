@@ -28,6 +28,7 @@ import { useAppStore } from './store/useAppStore'
 import { DEFAULT_PREFERENCES, type BookRecord, type HistoryEntry } from './types'
 import { LandingPage } from './components/LandingPage'
 import { Navbar } from './components/Navbar'
+import { StoreView } from './components/StoreView'
 import { LibraryView } from './components/LibraryView'
 import { HistoryView } from './components/HistoryView'
 import { AuthModal } from './components/AuthModal'
@@ -544,6 +545,8 @@ export function App() {
               onDeleteBook={(b) => void handleDeleteBook(b)}
               onTriggerUpload={() => fileInputRef.current?.click()}
             />
+          ) : activeTab === 'store' ? (
+            <StoreView key={user.uid} user={user} onOpenBook={handleOpenBook} />
           ) : (
             <HistoryView
               onResumeBook={handleOpenBook}

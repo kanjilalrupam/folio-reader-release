@@ -180,6 +180,7 @@ export async function uploadBook(
   existingBooks: BookRecord[],
   callbacks: {
     visibility?: BookVisibility
+    catalogMetadata?: Pick<BookRecord, 'title' | 'author'>
     storageProvider?: StorageProvider
     onProgress?: (pct: number) => void
     onStatus?: (status: 'parsing' | 'uploading') => void
@@ -255,8 +256,8 @@ export async function uploadBook(
 
   const bookRecord: BookRecord = {
     id: bookId,
-    title: meta.title,
-    author: meta.author,
+    title: callbacks.catalogMetadata?.title ?? meta.title,
+    author: callbacks.catalogMetadata?.author ?? meta.author,
     format,
     language: meta.language,
     sha256,
@@ -318,7 +319,7 @@ export async function uploadBook(
     try {
       // Upload directly into the user's own Google Drive (`Folio Reader` folder)
       finalStoragePath = await uploadFileToGoogleDrive(
-        `${meta.title.slice(0, 80)}.${format}`,
+        `${bookRecord.title.slice(0, 80)}.${format}`,
         file,
         format === 'epub' ? 'application/epub+zip' : 'application/pdf',
         callbacks.onProgress

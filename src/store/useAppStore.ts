@@ -9,7 +9,7 @@ import {
   type UserPreferences,
 } from '../types'
 
-export type ActiveTab = 'library' | 'history'
+export type ActiveTab = 'library' | 'store' | 'history'
 
 interface AppState {
   user: AppUser | null

@@ -6,6 +6,7 @@ import {
   History,
   RefreshCw,
   Settings,
+  Store,
   Upload,
   WifiOff,
   HardDrive,
@@ -31,9 +32,9 @@ export function Navbar({ onTriggerUpload }: NavbarProps) {
 
   return (
     <header className="safe-top sticky top-0 z-30 border-b border-paper-200/80 bg-paper-50/90 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-1.5 px-2.5 sm:h-16 sm:gap-3 sm:px-6">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center py-2 sm:flex-nowrap sm:py-0 justify-between gap-1.5 px-2.5 sm:h-16 sm:gap-3 sm:px-6">
         {/* Brand */}
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-6">
+        <div className="contents">
           <button
             onClick={() => setActiveTab('library')}
             className="flex flex-shrink-0 items-center gap-2 text-left"
@@ -41,7 +42,7 @@ export function Navbar({ onTriggerUpload }: NavbarProps) {
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-paper-900 text-amber-400 shadow-sm sm:h-9 sm:w-9">
               <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
-            <div className="hidden sm:block">
+            <div className="block">
               <div className="text-sm font-bold leading-none tracking-tight text-paper-900">
                 Folio
               </div>
@@ -52,34 +53,31 @@ export function Navbar({ onTriggerUpload }: NavbarProps) {
           </button>
 
           {/* Navigation Tabs */}
-          <nav className="flex flex-shrink-0 items-center gap-0.5 rounded-xl bg-paper-100 p-0.5 sm:gap-1 sm:p-1" aria-label="Main">
-            <button
-              onClick={() => setActiveTab('library')}
-              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs ${
-                activeTab === 'library'
-                  ? 'bg-white text-paper-900 shadow-sm'
-                  : 'text-paper-700 hover:text-paper-900'
-              }`}
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              Library
-            </button>
-            <button
-              onClick={() => setActiveTab('history')}
-              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs ${
-                activeTab === 'history'
-                  ? 'bg-white text-paper-900 shadow-sm'
-                  : 'text-paper-700 hover:text-paper-900'
-              }`}
-            >
-              <History className="h-3.5 w-3.5" />
-              History
-            </button>
+          <nav className="order-last flex w-full gap-1 rounded-xl bg-paper-100 p-1 sm:order-none sm:w-auto" aria-label="Main">
+            {([
+              ['library', 'Library', BookOpen],
+              ['store', 'Store', Store],
+              ['history', 'History', History],
+            ] as const).map(([tab, label, Icon]) => (
+              <button
+                key={tab}
+                aria-current={activeTab === tab ? 'page' : undefined}
+                onClick={() => setActiveTab(tab)}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition md:px-3 ${
+                  activeTab === tab
+                    ? 'bg-white text-paper-900 shadow-sm'
+                    : 'text-paper-700 hover:text-paper-900'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+              </button>
+            ))}
           </nav>
         </div>
 
         {/* Actions */}
-        <div className="flex flex-shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex flex-shrink-0 items-center gap-1 lg:gap-2">
           {!isOnline ? (
             <span
               className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-1 text-[11px] font-medium text-amber-900 sm:px-2.5"
@@ -115,7 +113,7 @@ export function Navbar({ onTriggerUpload }: NavbarProps) {
               title="Install Folio Reader as an app"
             >
               <Download className="h-3.5 w-3.5 text-amber-700" />
-              <span className="hidden md:inline">Install</span>
+              <span className="hidden lg:inline">Install</span>
             </button>
           )}
 
@@ -125,7 +123,7 @@ export function Navbar({ onTriggerUpload }: NavbarProps) {
             aria-label="Upload Book"
           >
             <Upload className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Upload Book</span>
+            <span className="hidden md:inline">Upload Book</span>
           </button>
 
           <button
@@ -152,7 +150,7 @@ export function Navbar({ onTriggerUpload }: NavbarProps) {
               ) : (
                 <Cloud className="h-3.5 w-3.5 text-emerald-600" />
               )}
-              <span className="hidden md:inline max-w-[110px] truncate">
+              <span className="hidden lg:inline max-w-[110px] truncate">
                 {user.displayName || 'Synced'}
               </span>
             </button>
@@ -167,7 +165,7 @@ export function Navbar({ onTriggerUpload }: NavbarProps) {
               ) : (
                 <CloudOff className="h-3.5 w-3.5 text-paper-700" />
               )}
-              <span className="hidden md:inline">Sign in</span>
+              <span className="hidden lg:inline">Sign in</span>
             </button>
           )}
         </div>
