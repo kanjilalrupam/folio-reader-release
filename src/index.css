@@ -42,6 +42,14 @@
   background: rgba(120, 113, 108, 0.55);
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 foliate-view {
   width: 100%;
   height: 100%;

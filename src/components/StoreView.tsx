@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, BookOpen, Download, ExternalLink, Loader2, Search } from 'lucide-react'
+import { ArrowRight, BookOpen, ChevronDown, Download, ExternalLink, Loader2, Search } from 'lucide-react'
 import {
   discoverFormats, downloadEdition, editionKey, featured, isStandardBook, knownFormats, searchStore, type StoreBook,
 } from '../lib/bookStore'
@@ -21,13 +21,14 @@ const allCatalog: StoreBook[] = [
 ]
 const genres = [...new Set(['All', 'Indian authors', ...allCatalog.map((book) => book.genre!)])]
 const sourceTabs: { id: StoreSourceFilter; label: string }[] = [
-  { id: 'all', label: 'All sources' },
-  { id: 'gutenberg', label: 'Project Gutenberg' },
+  { id: 'all', label: 'All' },
+  { id: 'gutenberg', label: 'Gutenberg' },
   { id: 'standard', label: 'Standard Ebooks' },
   { id: 'openlibrary', label: 'Open Library' },
   { id: 'publisher', label: 'Open editions' },
 ]
 const colors = ['#763e43', '#24514b', '#364766', '#96522b', '#563c58', '#45606c']
+const initialFeaturedCount = 12
 
 const olAccessLabel: Record<OpenLibraryAccess, string> = {
   public: 'Read free',
@@ -42,21 +43,35 @@ function hashString(value: string) {
   return hash
 }
 
+function editionDedupeKey(book: StoreBook) {
+  return (book.title + '|' + book.author)
+    .toLowerCase()
+    .replace(/[’'`]/g, '')
+    .replace(/[^a-z0-9|]+/g, ' ')
+    .trim()
+}
+
+function shortEditionTag(book: StoreBook) {
+  if (isStandardBook(book)) return 'Proofread · CC0'
+  if ('assets' in book) return book.license
+  return 'Public domain (US)'
+}
+
 function Cover({ book }: { book: StoreBook }) {
   const num = Number(book.id) || hashString(book.id)
   const label = 'assets' in book ? book.genre : isStandardBook(book) ? 'Standard' : 'Nº ' + book.id
   return (
-    <div aria-hidden className="relative flex h-36 w-24 shrink-0 flex-col justify-between overflow-hidden rounded-r-lg rounded-l-sm p-2.5 text-center text-amber-100 shadow-md"
+    <div aria-hidden className="relative flex h-32 w-[84px] shrink-0 flex-col justify-between overflow-hidden rounded-r-lg rounded-l-sm p-2 text-center text-amber-100 shadow-sm sm:h-36 sm:w-24 sm:p-2.5"
       style={{ backgroundColor: colors[num % colors.length] }}>
       <span className="absolute inset-y-0 left-1 w-px bg-black/20 shadow-[1px_0_1px_#ffffff44]" />
-      <span className="border-y border-current py-1 font-serif text-[9px] uppercase tracking-[.25em]">Folio</span>
+      <span className="border-y border-current py-0.5 font-serif text-[8px] uppercase tracking-[.22em] sm:py-1 sm:text-[9px]">Folio</span>
       <svg viewBox="0 0 80 76" fill="none" stroke="currentColor" strokeWidth=".7">
         <circle cx={num % 2 ? 28 : 52} cy="23" r="12" fill="currentColor" />
         {Array.from({ length: 13 }, (_, i) => (
           <path key={i} d={`M0 ${36 + i * 2} Q20 ${16 + num % 18 + i * 3} 40 ${40 + i * 2} T80 ${30 + i * 2}`} />
         ))}
       </svg>
-      <span className="truncate font-serif text-[10px] tracking-widest">{label}</span>
+      <span className="truncate font-serif text-[9px] tracking-wider sm:text-[10px] sm:tracking-widest">{label}</span>
     </div>
   )
 }
@@ -71,22 +86,22 @@ function OpenLibraryCover({ item }: { item: OpenLibraryResult }) {
         alt=""
         loading="lazy"
         onError={() => setFailed(true)}
-        className="h-36 w-24 shrink-0 rounded-r-lg rounded-l-sm bg-paper-200 object-cover shadow-md"
+        className="h-32 w-[84px] shrink-0 rounded-r-lg rounded-l-sm bg-paper-200 object-cover shadow-sm sm:h-36 sm:w-24"
       />
     )
   }
   return (
-    <div aria-hidden className="relative flex h-36 w-24 shrink-0 flex-col justify-between overflow-hidden rounded-r-lg rounded-l-sm p-2.5 text-center text-amber-100 shadow-md"
+    <div aria-hidden className="relative flex h-32 w-[84px] shrink-0 flex-col justify-between overflow-hidden rounded-r-lg rounded-l-sm p-2 text-center text-amber-100 shadow-sm sm:h-36 sm:w-24 sm:p-2.5"
       style={{ backgroundColor: colors[num % colors.length] }}>
       <span className="absolute inset-y-0 left-1 w-px bg-black/20 shadow-[1px_0_1px_#ffffff44]" />
-      <span className="border-y border-current py-1 font-serif text-[9px] uppercase tracking-[.25em]">Folio</span>
+      <span className="border-y border-current py-0.5 font-serif text-[8px] uppercase tracking-[.22em] sm:py-1 sm:text-[9px]">Folio</span>
       <svg viewBox="0 0 80 76" fill="none" stroke="currentColor" strokeWidth=".7">
         <circle cx={num % 2 ? 28 : 52} cy="23" r="12" fill="currentColor" />
         {Array.from({ length: 13 }, (_, i) => (
           <path key={i} d={`M0 ${36 + i * 2} Q20 ${16 + num % 18 + i * 3} 40 ${40 + i * 2} T80 ${30 + i * 2}`} />
         ))}
       </svg>
-      <span className="font-serif text-[10px] tracking-widest">{item.year ?? 'Open Lib'}</span>
+      <span className="font-serif text-[9px] tracking-wider sm:text-[10px] sm:tracking-widest">{item.year ?? 'Open Lib'}</span>
     </div>
   )
 }
@@ -128,6 +143,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
   const [source, setSource] = useState<StoreSourceFilter>('all')
   const [genre, setGenre] = useState('All')
   const [format, setFormat] = useState<BookFormat | 'all'>('all')
+  const [showAllBooks, setShowAllBooks] = useState(false)
   const [discovered, setDiscovered] = useState<Record<string, BookFormat[] | null>>({})
   const [results, setResults] = useState<{ term: string; page: number; books: StoreBook[]; hasNext: boolean }>()
   const [olResults, setOlResults] = useState<{ term: string; page: number; books: OpenLibraryResult[]; hasNext: boolean }>()
@@ -147,13 +163,31 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
   )
   const showReleases = (isOpenLibrary && (!olResults || indianSearch)) || (!isOpenLibrary && format === 'all' && (india || indianSearch))
 
-  const selection = isOpenLibrary ? [] : (results?.books ?? allCatalog.filter((book) =>
+  const formatsFor = (book: StoreBook) => knownFormats(book) ?? discovered[book.id]
+
+  const baseSelection = isOpenLibrary ? [] : (results?.books ?? allCatalog.filter((book) =>
     matchesSource(book, source) &&
     (genre === 'All' || (book.genre === genre && (!india || matchesRelease({ ...book, category: 'Nonfiction' }, query))))
   ))
-  const formatsFor = (book: StoreBook) => knownFormats(book) ?? discovered[book.id]
-  const checking = selection.some((book) => formatsFor(book) === undefined)
-  const books = selection.filter((book) => format === 'all' || formatsFor(book)?.includes(format))
+
+  const formatFiltered = baseSelection.filter((book) => format === 'all' || formatsFor(book)?.includes(format))
+
+  // In "All" browse mode, hide duplicate editions of the same title so the shelf stays calm.
+  const deduped = (() => {
+    if (results || source !== 'all') return formatFiltered
+    const seen = new Set<string>()
+    return formatFiltered.filter((book) => {
+      const key = editionDedupeKey(book)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  })()
+
+  const canCollapse = !results && !showReleases && genre === 'All' && deduped.length > initialFeaturedCount
+  const books = canCollapse && !showAllBooks ? deduped.slice(0, initialFeaturedCount) : deduped
+  const checking = baseSelection.some((book) => formatsFor(book) === undefined)
+  const hasActiveFilters = genre !== 'All' || format !== 'all'
 
   useEffect(() => {
     if (!results) return
@@ -190,8 +224,15 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
     setOlResults(undefined)
     setError('')
     setGenre(category)
+    setShowAllBooks(false)
     if (category === 'Indian authors') setFormat('all')
     if (isOpenLibrary) setSource('all')
+  }
+
+  function resetFilters() {
+    setGenre('All')
+    setFormat('all')
+    setShowAllBooks(false)
   }
 
   function selectSource(next: StoreSourceFilter) {
@@ -202,6 +243,7 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
     setResults(undefined)
     setOlResults(undefined)
     setGenre('All')
+    setShowAllBooks(false)
     if (next === 'standard') setFormat((prev) => (prev === 'pdf' ? 'epub' : prev))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -332,88 +374,186 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
   }
 
   const activePagination = isOpenLibrary ? olResults : results
+  const headingText = showReleases
+    ? 'Read in Folio'
+    : results
+      ? `Results for “${results.term}”`
+      : genre === 'All'
+        ? (source === 'all' ? 'Featured books' : sourceTabs.find((t) => t.id === source)?.label)
+        : genre
 
   return (
-    <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
-      <div className="rounded-3xl bg-paper-900 p-5 text-paper-50 sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-5">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[.24em] text-amber-300">
-              Free ebooks · EPUB, PDF &amp; Open Archives
+    <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 sm:px-6 sm:py-6">
+      {/* Compact Store Header */}
+      <section className="rounded-2xl bg-paper-900 px-5 py-4 text-paper-50 sm:rounded-3xl sm:px-7 sm:py-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+          <div className="shrink-0">
+            <p className="text-[10px] font-semibold uppercase tracking-[.22em] text-amber-300">
+              Free ebooks · EPUB &amp; PDF
             </p>
-            <h1 className="mt-1 font-serif text-3xl sm:text-4xl">Book Store</h1>
+            <h1 className="mt-0.5 font-serif text-2xl leading-tight sm:text-3xl">Book Store</h1>
           </div>
-          <form className="flex w-full items-center gap-2 rounded-xl bg-white p-1.5 pl-3 text-paper-900 focus-within:ring-2 focus-within:ring-amber-300 sm:max-w-md"
-            onSubmit={(event) => { event.preventDefault(); if (!busy && online) void search(query.trim()) }}>
-            <Search className="h-4 w-4 shrink-0" />
-            <input type="search" aria-label="Search by title or author"
+
+          <form
+            className="flex w-full items-center gap-2 rounded-xl bg-white p-1.5 pl-3 text-paper-900 focus-within:ring-2 focus-within:ring-amber-300 sm:max-w-md lg:max-w-lg"
+            onSubmit={(event) => { event.preventDefault(); if (!busy && online) void search(query.trim()) }}
+          >
+            <Search className="h-4 w-4 shrink-0 text-paper-700/70" />
+            <input
+              type="search"
+              aria-label="Search by title or author"
               placeholder={
                 india ? 'Filter titles, authors or fiction'
                   : isOpenLibrary ? 'Search 3M+ books on Open Library'
                     : 'Search by title or author'
               }
-              className="min-w-0 flex-1 text-sm outline-none" value={query} maxLength={120}
-              onChange={(event) => setQuery(event.target.value)} />
+              className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+              value={query}
+              maxLength={120}
+              onChange={(event) => setQuery(event.target.value)}
+            />
             {india ? (
-              <button type="button" onClick={() => setQuery('')} className="rounded-lg bg-amber-300 px-3 py-2 text-xs font-semibold">
+              <button type="button" onClick={() => setQuery('')} className="rounded-lg bg-amber-300 px-3 py-1.5 text-xs font-semibold">
                 Clear
               </button>
-            ) : <button disabled={!online || !!busy || searching} className="rounded-lg bg-amber-300 px-3 py-2 text-xs font-semibold disabled:opacity-60">
-              {searching ? 'Searching…' : 'Search'}
-            </button>}
+            ) : (
+              <button disabled={!online || !!busy || searching} className="rounded-lg bg-amber-300 px-3 py-1.5 text-xs font-semibold disabled:opacity-60">
+                {searching ? 'Searching…' : 'Search'}
+              </button>
+            )}
           </form>
         </div>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed text-paper-200">
-          <p>
-            {user.isGuest ? 'Books are saved in this browser.' : 'New books use your preferred storage and are saved privately.'}
-            {' '}Check local copyright rules for US public-domain editions.
-          </p>
-          <a href="#store-sources" className="shrink-0 font-semibold text-amber-300 hover:underline">
-            View all 5 sources ↓
-          </a>
+        <p className="mt-2.5 text-[11px] leading-relaxed text-paper-200/90">
+          {user.isGuest ? 'Saved in this browser.' : 'New imports are saved privately.'}
+          {' '}Verify local copyright rules for US public-domain editions.
+        </p>
+      </section>
+
+      {/* Primary Source Tabs — single scrollable underline bar */}
+      <div className="relative mt-4 flex items-center justify-between gap-4 border-b border-paper-200">
+        <div
+          className="no-scrollbar flex flex-1 items-center gap-5 overflow-x-auto pr-8 sm:pr-0"
+          role="group"
+          aria-label="Book source"
+        >
+          {sourceTabs.map((tab) => {
+            const active = source === tab.id
+            return (
+              <button
+                key={tab.id}
+                disabled={!!busy}
+                aria-pressed={active}
+                onClick={() => selectSource(tab.id)}
+                className={`relative shrink-0 whitespace-nowrap pb-2.5 text-xs font-semibold transition sm:text-sm ${
+                  active
+                    ? 'text-paper-900'
+                    : 'text-paper-700/80 hover:text-paper-900'
+                }`}
+              >
+                {tab.label}
+                {active && (
+                  <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-paper-900" />
+                )}
+              </button>
+            )
+          })}
         </div>
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-paper-50 via-paper-50/80 to-transparent sm:hidden"
+        />
+        <a
+          href="#store-sources"
+          className="hidden shrink-0 whitespace-nowrap pb-2.5 text-xs font-medium text-amber-800 hover:underline sm:inline-block"
+        >
+          All sources ↓
+        </a>
       </div>
 
-      {/* Source filter tabs */}
-      <div className="mt-5 flex flex-wrap items-center gap-2" role="group" aria-label="Book source">
-        {sourceTabs.map((tab) => (
-          <button
-            key={tab.id}
-            disabled={!!busy}
-            aria-pressed={source === tab.id}
-            onClick={() => selectSource(tab.id)}
-            className="rounded-full border border-paper-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-paper-700 transition hover:border-paper-700 aria-pressed:border-amber-700 aria-pressed:bg-amber-100 aria-pressed:text-amber-950"
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Unified Secondary Filter Bar */}
+      {!isOpenLibrary ? (
+        <div className="my-3.5 sm:my-4">
+          {/* Mobile: compact 2-select row (saves 5 lines of pills) */}
+          <div className="flex items-center gap-2 sm:hidden">
+            <label className="relative flex-1">
+              <span className="sr-only">Genre</span>
+              <select
+                aria-label="Filter by genre"
+                disabled={!!busy}
+                value={genre}
+                onChange={(event) => browse(event.target.value)}
+                className="w-full appearance-none rounded-xl border border-paper-200 bg-white py-2 pl-3 pr-8 text-xs font-medium text-paper-900 outline-none focus:border-paper-700"
+              >
+                {genres.map((name) => (
+                  <option key={name} value={name}>{name === 'All' ? 'All genres' : name}</option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-paper-700" />
+            </label>
 
-      {!isOpenLibrary && (
-        <div className="my-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-1 rounded-xl bg-paper-200/70 p-1" role="group" aria-label="Book format">
-            {(['all', 'epub', 'pdf'] as const).map((kind) => (
-              <button key={kind} disabled={!!busy} aria-pressed={kind === format} onClick={() => setFormat(kind)}
-                className="rounded-lg px-3 py-2 text-xs font-semibold aria-pressed:bg-white aria-pressed:shadow-sm">
-                {kind === 'all' ? 'All formats' : kind.toUpperCase()}
-              </button>
-            ))}
+            <label className="relative w-36 shrink-0">
+              <span className="sr-only">Format</span>
+              <select
+                aria-label="Filter by format"
+                disabled={!!busy}
+                value={format}
+                onChange={(event) => setFormat(event.target.value as BookFormat | 'all')}
+                className="w-full appearance-none rounded-xl border border-paper-200 bg-white py-2 pl-3 pr-8 text-xs font-medium text-paper-900 outline-none focus:border-paper-700"
+              >
+                <option value="all">All formats</option>
+                <option value="epub">EPUB</option>
+                <option value="pdf">PDF</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-paper-700" />
+            </label>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {genres.map((name) => (
-              <button key={name} disabled={!!busy} aria-pressed={!results && genre === name} onClick={() => browse(name)}
-                className="rounded-full border border-paper-200 bg-white px-3 py-1.5 text-xs font-medium text-paper-700 hover:border-paper-700 aria-pressed:bg-paper-900 aria-pressed:text-white">
-                {name}
-              </button>
-            ))}
+
+          {/* Desktop: single scrollable genre row + pinned format toggle */}
+          <div className="hidden items-center justify-between gap-4 sm:flex">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+              {genres.map((name) => (
+                <button
+                  key={name}
+                  disabled={!!busy}
+                  aria-pressed={!results && genre === name}
+                  onClick={() => browse(name)}
+                  className="shrink-0 whitespace-nowrap rounded-full border border-paper-200 bg-white px-3 py-1 text-xs font-medium text-paper-700 transition hover:border-paper-400 aria-pressed:border-paper-900 aria-pressed:bg-paper-900 aria-pressed:text-white"
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="text-xs font-medium text-paper-700 hover:text-paper-900 hover:underline"
+                >
+                  Reset
+                </button>
+              )}
+              <div className="flex gap-0.5 rounded-lg border border-paper-200 bg-paper-100/80 p-0.5" role="group" aria-label="Book format">
+                {(['all', 'epub', 'pdf'] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    disabled={!!busy}
+                    aria-pressed={kind === format}
+                    onClick={() => setFormat(kind)}
+                    className="rounded-md px-2.5 py-1 text-xs font-semibold text-paper-700 transition hover:text-paper-900 aria-pressed:bg-white aria-pressed:text-paper-900 aria-pressed:shadow-sm"
+                  >
+                    {kind === 'all' ? 'All' : kind.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
-      )}
-
-      {isOpenLibrary && (
-        <div className="my-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-paper-200 bg-paper-100/70 px-4 py-3 text-xs text-paper-700">
+      ) : (
+        <div className="my-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-paper-200 bg-paper-100/70 px-4 py-2.5 text-xs text-paper-700">
           <p>
-            Search Open Library’s catalog of 3M+ books. Listings open on <span className="font-semibold text-paper-900">openlibrary.org</span> for online reading, previews, or Internet Archive borrowing.
+            Listings open on <span className="font-semibold text-paper-900">openlibrary.org</span> for online reading, previews, or borrowing.
           </p>
           {!olResults && online && (
             <button
@@ -428,18 +568,20 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
         </div>
       )}
 
-      {!online && <p role="status" className="mb-4 text-sm">Offline. Connect to search and download new books.</p>}
-      {error && <div role="alert" className="sticky top-28 z-10 mb-4 flex items-center justify-between gap-2 rounded-xl bg-amber-100 p-3 text-sm text-amber-950 sm:top-16">
-        {error}<button className="font-semibold" onClick={() => setError('')}>Dismiss</button>
-      </div>}
+      {!online && <p role="status" className="mb-3 text-xs text-paper-700">Offline. Connect to search and download new books.</p>}
+      {error && (
+        <div role="alert" className="sticky top-28 z-10 mb-4 flex items-center justify-between gap-2 rounded-xl bg-amber-100 p-3 text-sm text-amber-950 sm:top-16">
+          {error}<button className="shrink-0 font-semibold" onClick={() => setError('')}>Dismiss</button>
+        </div>
+      )}
       {showReleases && <IndianReleases term={india ? query : activeTerm ?? ''} online={online} />}
 
       {isOpenLibrary ? (
         <>
           {olResults && (
             <>
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h2 aria-live="polite" className="break-words font-serif text-xl font-semibold">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 aria-live="polite" className="break-words font-serif text-lg font-semibold sm:text-xl">
                   Open Library results for “{olResults.term}”
                 </h2>
                 <span className="text-xs text-paper-700">Page {olResults.page}</span>
@@ -449,26 +591,26 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
               )}
               <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {olResults.books.map((item) => (
-                  <article key={item.key} className="flex gap-4 rounded-2xl border border-paper-200 bg-white p-4">
+                  <article key={item.key} className="flex gap-3.5 rounded-2xl border border-paper-200 bg-white p-3.5 transition hover:border-paper-300 sm:gap-4 sm:p-4">
                     <OpenLibraryCover item={item} />
                     <div className="flex min-w-0 flex-1 flex-col items-start">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-900">
+                      <span className="inline-flex items-center rounded-full bg-paper-100 px-2 py-0.5 text-[10px] font-medium text-paper-700">
                         {olAccessLabel[item.access]}
                       </span>
-                      <h3 className="mt-1.5 line-clamp-3 break-words font-serif text-base font-bold leading-tight" title={item.title}>
+                      <h3 className="mt-1.5 line-clamp-2 break-words font-serif text-[15px] font-semibold leading-snug text-paper-900" title={item.title}>
                         {item.title}
                       </h3>
-                      <p className="mb-3 mt-1 line-clamp-2 break-words text-xs text-paper-700" title={item.author}>
+                      <p className="mt-0.5 line-clamp-1 break-words text-xs text-paper-700" title={item.author}>
                         {item.author}{item.year ? ' · ' + item.year : ''}
                       </p>
                       <a
                         href={item.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-auto inline-flex items-center gap-1.5 rounded-lg bg-paper-100 px-3 py-2 text-xs font-semibold text-paper-900 hover:bg-amber-200"
+                        className="mt-auto inline-flex items-center gap-1.5 rounded-lg border border-paper-200 bg-paper-50 px-3 py-1.5 text-xs font-semibold text-paper-900 transition hover:border-paper-400 hover:bg-amber-100"
                       >
-                        Open on Open Library
-                        <ExternalLink className="h-3.5 w-3.5" />
+                        Open
+                        <ExternalLink className="h-3 w-3" />
                       </a>
                     </div>
                   </article>
@@ -480,37 +622,53 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
       ) : (
         <>
           {(!showReleases || !!books.length) && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <h2 aria-live="polite" className="break-words font-serif text-xl font-semibold">
-                {showReleases ? 'Read in Folio' : results ? 'Results for “' + results.term + '”' : genre === 'All' ? (source === 'all' ? 'Featured books' : sourceTabs.find((t) => t.id === source)?.label) : genre}
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 aria-live="polite" className="break-words font-serif text-lg font-semibold sm:text-xl">
+                {headingText}
               </h2>
-              <span className="text-xs text-paper-700">{results ? 'Page ' + results.page : books.length + ' books'}{checking && ' · Checking formats…'}</span>
+              <span className="text-xs text-paper-700">
+                {results ? `Page ${results.page}` : `${deduped.length} ${deduped.length === 1 ? 'book' : 'books'}`}
+                {checking && ' · Checking…'}
+              </span>
             </div>
           )}
-          {!showReleases && !books.length && !checking && <p className="py-12 text-center text-sm">
-            {source === 'standard' && format === 'pdf'
-              ? 'Standard Ebooks offers proofread EPUB editions. Switch to All formats or EPUB.'
-              : format === 'all'
-                ? 'No matches. Try a different title or author.'
-                : 'No matching editions on this page. Try all formats or another selection.'}
-          </p>}
+          {!showReleases && !books.length && !checking && (
+            <p className="py-12 text-center text-sm text-paper-700">
+              {source === 'standard' && format === 'pdf'
+                ? 'Standard Ebooks offers proofread EPUB editions. Switch to All formats or EPUB.'
+                : format === 'all'
+                  ? 'No matches. Try a different title or author.'
+                  : 'No matching editions on this page. Try all formats or another selection.'}
+            </p>
+          )}
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {books.map((book) => {
               const formats = formatsFor(book)
               const { name: sourceName, url } = sourceInfo(book)
               return (
-                <article key={book.id} className="flex gap-4 rounded-2xl border border-paper-200 bg-white p-4">
+                <article key={book.id} className="flex gap-3.5 rounded-2xl border border-paper-200 bg-white p-3.5 transition hover:border-paper-300 sm:gap-4 sm:p-4">
                   <Cover book={book} />
                   <div className="flex min-w-0 flex-1 flex-col items-start">
-                    <a href={url} target="_blank" rel="noopener noreferrer"
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       aria-label={'View ' + book.title + ' on ' + sourceName}
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-widest text-amber-800 hover:underline">
-                      {sourceName} <ExternalLink className="h-3 w-3" />
+                      className="inline-flex max-w-full items-center gap-1 truncate text-[10px] font-medium text-amber-800 hover:underline"
+                    >
+                      <span className="truncate">{sourceName}</span>
+                      <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-75" />
                     </a>
-                    <h3 className="mt-1 line-clamp-3 break-words font-serif text-base font-bold leading-tight" title={book.title}>{book.title}</h3>
-                    <p className="mb-3 mt-1 line-clamp-2 break-words text-xs text-paper-700" title={book.author}>{book.author}</p>
-                    {('assets' in book || isStandardBook(book)) && <p className="mb-2 text-[10px] text-paper-700">{book.license}</p>}
-                    <div className="mt-auto flex flex-wrap gap-2">
+                    <h3 className="mt-1 line-clamp-2 break-words font-serif text-[15px] font-semibold leading-snug text-paper-900" title={book.title}>
+                      {book.title}
+                    </h3>
+                    <p className="mt-0.5 line-clamp-1 break-words text-xs text-paper-700" title={book.author}>
+                      {book.author}
+                    </p>
+                    <p className="mt-1.5 text-[10px] text-paper-700/75">
+                      {shortEditionTag(book)}
+                    </p>
+                    <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
                       {formats === undefined ? (
                         <span className="text-xs text-paper-700">Checking formats…</span>
                       ) : !formats?.length ? (
@@ -523,10 +681,17 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
                         const label = kind === 'pdf' && 'assets' in book && book.pdfSample
                           ? 'PDF sample' : kind.toUpperCase()
                         return (
-                          <button key={kind} onClick={() => void read(book, kind, existing)}
+                          <button
+                            key={kind}
+                            onClick={() => void read(book, kind, existing)}
                             aria-label={(existing ? 'Open ' : 'Save and read ') + label + ' of ' + book.title}
                             disabled={!!busy || searching || (!online && !existing?.cachedLocally)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-paper-100 px-2.5 py-2 text-xs font-semibold hover:bg-amber-200 disabled:opacity-60">
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-60 ${
+                              existing
+                                ? 'bg-paper-900 text-paper-50 hover:bg-paper-800'
+                                : 'bg-paper-100 text-paper-900 hover:bg-amber-200'
+                            }`}
+                          >
                             <Icon className={'h-3.5 w-3.5 ' + (loading ? 'animate-spin' : '')} />
                             {loading ? 'Preparing…' : existing ? 'Open ' + label : label}
                           </button>
@@ -538,16 +703,28 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
               )
             })}
           </div>
+
+          {canCollapse && (
+            <div className="mt-5 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllBooks((prev) => !prev)}
+                className="rounded-xl border border-paper-200 bg-white px-4 py-2 text-xs font-semibold text-paper-800 transition hover:border-paper-400 hover:bg-paper-50"
+              >
+                {showAllBooks ? 'Show fewer books' : `Show all ${deduped.length} books`}
+              </button>
+            </div>
+          )}
         </>
       )}
 
       {activePagination && (activePagination.page > 1 || activePagination.hasNext) && (
-        <div className="mt-5 flex justify-center gap-5 text-sm font-semibold">
+        <div className="mt-5 flex justify-center gap-4 text-xs font-semibold">
           {[-1, 1].map((step) => (
             <button key={step} disabled={!!busy || searching || !online || (step < 0 ? activePagination.page === 1 : !activePagination.hasNext)}
               onClick={() => void search(activePagination.term, activePagination.page + step)}
-              className="flex items-center gap-1 rounded-xl bg-white px-4 py-2 disabled:opacity-40">
-              {step < 0 ? 'Previous' : 'Next'}<ArrowRight className={'h-4 w-4 ' + (step < 0 ? 'rotate-180' : '')} />
+              className="flex items-center gap-1 rounded-xl border border-paper-200 bg-white px-4 py-2 hover:border-paper-400 disabled:opacity-40">
+              {step < 0 ? 'Previous' : 'Next'}<ArrowRight className={'h-3.5 w-3.5 ' + (step < 0 ? 'rotate-180' : '')} />
             </button>
           ))}
         </div>
