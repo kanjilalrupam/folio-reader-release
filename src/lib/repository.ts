@@ -230,6 +230,34 @@ export async function uploadBook(
   const sha256 = await computeSha256(file)
   const dup = existingBooks.find((b) => b.sha256 === sha256)
   if (dup) {
+    if (
+      useCloud &&
+      supabase &&
+      chosenProvider === 'supabase' &&
+      dup.uploadStatus === 'failed' &&
+      dup.uploadedBy === user.uid &&
+      dup.storagePath
+    ) {
+      callbacks.onStatus?.('uploading')
+      const contentType = format === 'epub' ? 'application/epub+zip' : 'application/pdf'
+      await localDb.bookBlobs.put({
+        bookId: dup.id,
+        blob: file,
+        sizeBytes: file.size,
+        savedAt: Date.now(),
+      })
+      await uploadFileToStorage(dup.storagePath, file, contentType, callbacks.onProgress)
+      await supabase
+        .from('books')
+        .update({ upload_status: 'ready', updated_at: new Date().toISOString() })
+        .eq('id', dup.id)
+      const healed = { ...dup, uploadStatus: 'ready' as const, cachedLocally: true, updatedAt: Date.now() }
+      await localDb.books.put({ ...healed, coverUrl: undefined, cachedLocally: undefined })
+      if (!dup.inMyLibrary) {
+        await ensureLibraryEntry(user, healed)
+      }
+      return { book: healed, duplicate: true }
+    }
     if (!dup.inMyLibrary) {
       await ensureLibraryEntry(user, dup)
     }
@@ -374,6 +402,7 @@ export async function uploadBook(
         .update({ upload_status: 'ready', updated_at: new Date().toISOString() })
         .eq('id', bookId)
     } catch (err) {
+      await localDb.books.update(bookId, { uploadStatus: 'failed', updatedAt: Date.now() })
       await supabase
         .from('books')
         .update({ upload_status: 'failed', updated_at: new Date().toISOString() })

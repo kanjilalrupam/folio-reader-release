@@ -361,7 +361,11 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
       await localDb.meta.put({ key: prefix + key, value: book.id })
       if (!controller.signal.aborted) {
         const state = useAppStore.getState()
-        if (!state.books.some((item) => item.id === book.id)) state.setBooks([book, ...state.books])
+        if (state.books.some((item) => item.id === book.id)) {
+          state.setBooks(state.books.map((item) => (item.id === book.id ? book : item)))
+        } else {
+          state.setBooks([book, ...state.books])
+        }
         onOpenBook(book)
       }
     } catch (err) {
