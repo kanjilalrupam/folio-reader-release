@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, BookOpen, ChevronDown, Download, ExternalLink, Loader2, Search } from 'lucide-react'
+import { ArrowRight, BookOpen, ChevronDown, Cloud, Download, ExternalLink, HardDrive, Loader2, RefreshCw, Search } from 'lucide-react'
 import {
   discoverFormats, downloadEdition, editionKey, featured, isStandardBook, knownFormats, searchStore, type StoreBook,
 } from '../lib/bookStore'
@@ -9,10 +9,12 @@ import type { StoreSourceFilter } from '../lib/storeSources'
 import { IndianReleases } from './IndianReleases'
 import { StoreSources } from './StoreSources'
 import { indianAuthors, matchesRelease, recentPicks } from '../lib/indianBooks'
-import { localDb } from '../lib/db'
+import { getPreferredStorageProvider, localDb, setPreferredStorageProvider } from '../lib/db'
+import { GDRIVE_SCOPE, hasGoogleDriveToken } from '../lib/googleDrive'
+import { formatAuthError, supabase } from '../lib/supabase'
 import { uploadBook } from '../lib/repository'
 import { useAppStore } from '../store/useAppStore'
-import type { AppUser, BookFormat, BookRecord } from '../types'
+import type { AppUser, BookFormat, BookRecord, StorageProvider } from '../types'
 
 const allCatalog: StoreBook[] = [
   ...standardFeatured.slice(0, 4),
@@ -139,6 +141,9 @@ interface StoreProps {
 export function StoreView({ user, onOpenBook }: StoreProps) {
   const online = useAppStore((s) => s.isOnline)
   const library = useAppStore((s) => s.books)
+  const settingsOpen = useAppStore((s) => s.settingsModalOpen)
+  const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
+  const addToast = useAppStore((s) => s.addToast)
   const [query, setQuery] = useState('')
   const [source, setSource] = useState<StoreSourceFilter>('all')
   const [genre, setGenre] = useState('All')
@@ -151,8 +156,14 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [saved, setSaved] = useState<Map<string, string>>(new Map())
+  const [storagePref, setStoragePref] = useState<StorageProvider>(() => getPreferredStorageProvider())
+  const [driveConnected, setDriveConnected] = useState(() => hasGoogleDriveToken())
   const request = useRef<AbortController>()
   const prefix = 'store:' + user.uid + ':'
+
+  const effectiveStorage: StorageProvider =
+    user.provider === 'google' && storagePref === 'gdrive' ? 'gdrive' : 'supabase'
+  const driveDisconnected = !user.isGuest && effectiveStorage === 'gdrive' && !driveConnected
 
   const isOpenLibrary = source === 'openlibrary'
   const india = !isOpenLibrary && genre === 'Indian authors' && !results
@@ -215,6 +226,39 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
     })
     return () => request.current?.abort()
   }, [prefix])
+
+  useEffect(() => {
+    setStoragePref(getPreferredStorageProvider())
+    setDriveConnected(hasGoogleDriveToken())
+  }, [settingsOpen, user.uid])
+
+  function chooseStorage(next: StorageProvider) {
+    setStoragePref(next)
+    setPreferredStorageProvider(next)
+    setError('')
+    addToast({
+      text:
+        next === 'gdrive'
+          ? hasGoogleDriveToken()
+            ? 'Store downloads will save to your Google Drive.'
+            : 'Google Drive selected. Reconnect Drive before downloading.'
+          : 'Store downloads will save to Folio Cloud.',
+      type: next === 'gdrive' && !hasGoogleDriveToken() ? 'warning' : 'info',
+    })
+  }
+
+  async function reconnectDrive() {
+    if (!supabase) return
+    const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+        scopes: GDRIVE_SCOPE,
+        queryParams: { access_type: 'offline', prompt: 'consent' },
+      },
+    })
+    if (oauthErr) addToast({ text: formatAuthError(oauthErr), type: 'error' })
+  }
 
   function browse(category: string) {
     request.current?.abort()
@@ -343,6 +387,11 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
 
   async function read(edition: StoreBook, kind: BookFormat, existing?: BookRecord) {
     if (existing) return onOpenBook(existing)
+    if (!user.isGuest && effectiveStorage === 'gdrive' && !hasGoogleDriveToken()) {
+      setDriveConnected(false)
+      setError('Google Drive is not connected right now. Reconnect Drive above or switch to Folio Cloud.')
+      return
+    }
     const controller = new AbortController()
     request.current = controller
     const key = editionKey(edition, kind)
@@ -351,8 +400,9 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
     try {
       const file = await downloadEdition(edition, AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]), kind)
       if (controller.signal.aborted) return
-      const { book } = await uploadBook(file, user, useAppStore.getState().books, {
+      const { book, duplicate } = await uploadBook(file, user, useAppStore.getState().books, {
         visibility: 'private',
+        storageProvider: user.isGuest ? undefined : effectiveStorage,
         catalogMetadata: kind === 'pdf' ? {
           title: edition.title + ('assets' in edition && edition.pdfSample ? ' · Sample' : ''),
           author: edition.author,
@@ -366,6 +416,17 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
         } else {
           state.setBooks([book, ...state.books])
         }
+        const destination = user.isGuest
+          ? 'this browser'
+          : (book.storageProvider ?? effectiveStorage) === 'gdrive'
+            ? 'Google Drive'
+            : 'Folio Cloud'
+        addToast({
+          text: duplicate
+            ? `${edition.title} is already saved in ${destination}.`
+            : `Saved to ${destination}.`,
+          type: 'success',
+        })
         onOpenBook(book)
       }
     } catch (err) {
@@ -427,11 +488,88 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
             )}
           </form>
         </div>
-        <p className="mt-2.5 text-[11px] leading-relaxed text-paper-200/90">
-          {user.isGuest ? 'Saved in this browser.' : 'New imports are saved privately.'}
-          {' '}Verify local copyright rules for US public-domain editions.
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-relaxed text-paper-200/90">
+          <p>
+            {user.isGuest ? 'Saved in this browser.' : 'New imports are saved privately.'}
+            {' '}Verify local copyright rules for US public-domain editions.
+          </p>
+
+          {!user.isGuest && (
+            user.provider === 'google' ? (
+              <div className="inline-flex items-center gap-1 rounded-lg bg-white/10 p-0.5 text-[11px]" role="group" aria-label="Save destination">
+                <span className="px-1.5 text-[10px] font-medium text-paper-200/80">Save to</span>
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  aria-pressed={effectiveStorage === 'supabase'}
+                  onClick={() => chooseStorage('supabase')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition ${
+                    effectiveStorage === 'supabase'
+                      ? 'bg-amber-300 text-paper-900'
+                      : 'text-paper-100 hover:bg-white/10'
+                  }`}
+                >
+                  <Cloud className="h-3 w-3" />
+                  Folio Cloud
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  aria-pressed={effectiveStorage === 'gdrive'}
+                  onClick={() => chooseStorage('gdrive')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition ${
+                    effectiveStorage === 'gdrive'
+                      ? 'bg-amber-300 text-paper-900'
+                      : 'text-paper-100 hover:bg-white/10'
+                  }`}
+                >
+                  <HardDrive className="h-3 w-3" />
+                  Google Drive
+                  {!driveConnected && (
+                    <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-amber-500" title="Not connected" />
+                  )}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-medium text-paper-100 transition hover:bg-white/20"
+              >
+                <Cloud className="h-3 w-3 text-amber-300" />
+                Save to Folio Cloud
+              </button>
+            )
+          )}
+        </div>
       </section>
+
+      {driveDisconnected && (
+        <div role="status" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+          <p className="font-medium">
+            Google Drive isn’t connected right now. Reconnect to save new downloads to Drive, or switch to Folio Cloud.
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={!online || !!busy}
+              onClick={() => void reconnectDrive()}
+              className="inline-flex items-center gap-1 rounded-lg bg-paper-900 px-2.5 py-1.5 font-semibold text-paper-50 hover:bg-paper-800 disabled:opacity-60"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Reconnect Drive
+            </button>
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => chooseStorage('supabase')}
+              className="rounded-lg border border-amber-400 bg-white px-2.5 py-1.5 font-semibold text-amber-950 hover:bg-amber-100"
+            >
+              Use Folio Cloud
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Primary Source Tabs — single scrollable underline bar */}
       <div className="relative mt-4 flex items-center justify-between gap-4 border-b border-paper-200">

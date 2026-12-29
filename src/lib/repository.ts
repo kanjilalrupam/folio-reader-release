@@ -198,7 +198,7 @@ export async function uploadBook(
 
   const chosenProvider: StorageProvider =
     callbacks.storageProvider ??
-    (user.provider === 'google' && getPreferredStorageProvider() === 'gdrive' && hasGoogleDriveToken()
+    (user.provider === 'google' && getPreferredStorageProvider() === 'gdrive'
       ? 'gdrive'
       : 'supabase')
 
