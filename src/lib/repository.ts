@@ -23,6 +23,7 @@ import {
 import { computeSha256, formatBytes } from './crypto'
 import { getDeviceId, getDeviceLabel } from './device'
 import { parseEpubMetadata } from './epubParser'
+import { compressCoverToWebp } from './image'
 import { parsePdfMetadata } from './pdfParser'
 import type {
   AnnotationRecord,
@@ -181,6 +182,7 @@ export async function uploadBook(
   callbacks: {
     visibility?: BookVisibility
     catalogMetadata?: Pick<BookRecord, 'title' | 'author'>
+    coverBlob?: Blob | null
     storageProvider?: StorageProvider
     onProgress?: (pct: number) => void
     onStatus?: (status: 'parsing' | 'uploading') => void
@@ -264,8 +266,12 @@ export async function uploadBook(
     return { book: dup, duplicate: true }
   }
 
-  const meta =
+  const parsed =
     format === 'epub' ? await parseEpubMetadata(file) : await parsePdfMetadata(file)
+  const fallbackCover = !parsed.coverBlob && callbacks.coverBlob
+    ? ((await compressCoverToWebp(callbacks.coverBlob)) ?? callbacks.coverBlob)
+    : null
+  const meta = fallbackCover ? { ...parsed, coverBlob: fallbackCover } : parsed
 
   const bookId = makeUuid()
   const now = Date.now()

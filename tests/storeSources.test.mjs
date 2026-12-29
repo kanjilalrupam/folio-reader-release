@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import JSZip from 'jszip'
-import { editionKey, knownFormats } from '../src/lib/bookStore.ts'
+import { editionKey, featured, fetchStoreCover, knownFormats, storeCoverUrl } from '../src/lib/bookStore.ts'
 import { searchOpenLibrary } from '../src/lib/openLibrary.ts'
 import {
   buildStandardEpubZip,
@@ -139,4 +139,35 @@ test('Open Library search maps access levels, validates work keys, and deduplica
   assert.equal(result.books[0].url, 'https://openlibrary.org/works/OL450063W')
   assert.equal(result.books[1].access, 'borrowable')
   assert.equal(result.books[1].author, 'Author A, Author B')
+})
+
+test('storeCoverUrl and fetchStoreCover resolve real covers and gracefully handle missing files', async (t) => {
+  const seBook = standardFeatured[0]
+  assert.equal(
+    storeCoverUrl(seBook),
+    `https://cdn.jsdelivr.net/gh/standardebooks/${seBook.repo}@master/images/cover.jpg`,
+  )
+  const pgBook = featured.find((b) => b.id === '11')
+  assert.equal(
+    storeCoverUrl(pgBook),
+    'https://www.gutenberg.org/cache/epub/11/pg11.cover.medium.jpg',
+  )
+  const pubBook = featured.find((b) => 'assets' in b)
+  assert.equal(storeCoverUrl(pubBook), undefined)
+
+  const seen = []
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    seen.push(url)
+    if (url.endsWith('cover.jpg')) return new Response(null, { status: 404 })
+    return new Response(new Uint8Array([137, 80, 78, 71]), {
+      status: 200,
+      headers: { 'content-type': 'image/png' },
+    })
+  })
+  const blob = await fetchStoreCover(pgBook, new AbortController().signal)
+  assert.equal(seen.length, 2)
+  assert.match(seen[0], /cdn\.jsdelivr\.net\/gh\/GITenberg\/.*\/cover\.jpg$/)
+  assert.match(seen[1], /cdn\.jsdelivr\.net\/gh\/GITenberg\/.*\/cover\.png$/)
+  assert.equal(blob.type, 'image/png')
+  assert.equal(await fetchStoreCover(seBook, new AbortController().signal), null)
 })

@@ -223,3 +223,39 @@ export async function downloadEdition(book: StoreBook, signal: AbortSignal, form
   }
   throw new Error(unavailable)
 }
+
+export function storeCoverUrl(book: StoreBook): string | undefined {
+  if (isStandardBook(book)) {
+    return `https://cdn.jsdelivr.net/gh/standardebooks/${book.repo}@${book.branch}/images/cover.jpg`
+  }
+  if ('assets' in book) return undefined
+  if (/^\d+$/.test(book.id)) {
+    return `https://www.gutenberg.org/cache/epub/${book.id}/pg${book.id}.cover.medium.jpg`
+  }
+  return undefined
+}
+
+/**
+ * Fetches a CORS-enabled cover image for text-only Store EPUB imports (GITenberg).
+ * Never rejects a book import if no cover is available.
+ */
+export async function fetchStoreCover(book: StoreBook, signal: AbortSignal): Promise<Blob | null> {
+  if ('assets' in book || isStandardBook(book)) return null
+  const root = `https://cdn.jsdelivr.net/gh/GITenberg/${book.repo}@master/`
+  for (const name of ['cover.jpg', 'cover.png']) {
+    if (signal.aborted) return null
+    try {
+      const response = await fetch(root + name, { signal, credentials: 'omit' })
+      if (!response.ok) continue
+      const contentType = response.headers.get('content-type') ?? ''
+      if (!contentType.startsWith('image/')) continue
+      const blob = await response.blob()
+      if (blob.size > 0 && blob.size <= 3 * 1024 * 1024) {
+        return blob.type ? blob : new Blob([blob], { type: contentType.split(';')[0] })
+      }
+    } catch {
+      if (signal.aborted) return null
+    }
+  }
+  return null
+}

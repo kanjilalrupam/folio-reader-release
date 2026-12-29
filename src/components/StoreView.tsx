@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, BookOpen, ChevronDown, Cloud, Download, ExternalLink, HardDrive, Loader2, RefreshCw, Search } from 'lucide-react'
 import {
-  discoverFormats, downloadEdition, editionKey, featured, isStandardBook, knownFormats, searchStore, type StoreBook,
+  discoverFormats, downloadEdition, editionKey, featured, fetchStoreCover, isStandardBook, knownFormats, searchStore, storeCoverUrl, type StoreBook,
 } from '../lib/bookStore'
 import { searchOpenLibrary, type OpenLibraryAccess, type OpenLibraryResult } from '../lib/openLibrary'
 import { searchStandardEbooks, standardEbookUrl, standardFeatured } from '../lib/standardEbooks'
@@ -60,6 +60,19 @@ function shortEditionTag(book: StoreBook) {
 }
 
 function Cover({ book }: { book: StoreBook }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const coverUrl = storeCoverUrl(book)
+  if (coverUrl && failedUrl !== coverUrl) {
+    return (
+      <img
+        src={coverUrl}
+        alt=""
+        loading="lazy"
+        onError={() => setFailedUrl(coverUrl)}
+        className="h-32 w-[84px] shrink-0 rounded-r-lg rounded-l-sm bg-paper-200 object-cover shadow-sm sm:h-36 sm:w-24"
+      />
+    )
+  }
   const num = Number(book.id) || hashString(book.id)
   const label = 'assets' in book ? book.genre : isStandardBook(book) ? 'Standard' : 'Nº ' + book.id
   return (
@@ -398,10 +411,15 @@ export function StoreView({ user, onOpenBook }: StoreProps) {
     setBusy(key)
     setError('')
     try {
-      const file = await downloadEdition(edition, AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]), kind)
+      const coverSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
+      const [file, coverBlob] = await Promise.all([
+        downloadEdition(edition, AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]), kind),
+        fetchStoreCover(edition, coverSignal),
+      ])
       if (controller.signal.aborted) return
       const { book, duplicate } = await uploadBook(file, user, useAppStore.getState().books, {
         visibility: 'private',
+        coverBlob,
         storageProvider: user.isGuest ? undefined : effectiveStorage,
         catalogMetadata: kind === 'pdf' ? {
           title: edition.title + ('assets' in edition && edition.pdfSample ? ' · Sample' : ''),

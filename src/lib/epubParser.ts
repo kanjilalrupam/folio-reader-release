@@ -66,33 +66,31 @@ export async function parseEpubMetadata(file: File): Promise<ParsedBookMetadata>
 
     // Find cover image (EPUB 3 properties="cover-image" first, then EPUB 2 meta[name="cover"]).
     const manifestItems = Array.from(opfDoc.getElementsByTagName('item'))
-    let coverHref: string | null = null
+    let coverItem: Element | undefined
 
-    const epub3Cover = manifestItems.find((item) =>
+    coverItem = manifestItems.find((item) =>
       (item.getAttribute('properties') || '').split(/\s+/).includes('cover-image')
     )
-    if (epub3Cover) {
-      coverHref = epub3Cover.getAttribute('href')
-    }
 
-    if (!coverHref) {
+    if (!coverItem) {
       const metaEls = Array.from(opfDoc.getElementsByTagName('meta'))
       const coverMeta = metaEls.find((m) => m.getAttribute('name') === 'cover')
       const coverId = coverMeta?.getAttribute('content')
       if (coverId) {
-        const match = manifestItems.find((item) => item.getAttribute('id') === coverId)
-        coverHref = match?.getAttribute('href') ?? null
+        coverItem = manifestItems.find((item) => item.getAttribute('id') === coverId)
       }
     }
 
-    if (!coverHref) {
-      const heuristic = manifestItems.find((item) => {
+    if (!coverItem) {
+      coverItem = manifestItems.find((item) => {
         const id = (item.getAttribute('id') || '').toLowerCase()
         const media = (item.getAttribute('media-type') || '').toLowerCase()
         return media.startsWith('image/') && id.includes('cover')
       })
-      coverHref = heuristic?.getAttribute('href') ?? null
     }
+
+    const coverHref = coverItem?.getAttribute('href') ?? null
+    const declaredType = (coverItem?.getAttribute('media-type') || '').trim().toLowerCase()
 
     let coverBlob: Blob | null = null
     if (coverHref) {
@@ -100,7 +98,19 @@ export async function parseEpubMetadata(file: File): Promise<ParsedBookMetadata>
       const zipEntry = zip.file(fullCoverPath)
       if (zipEntry) {
         const raw = await zipEntry.async('blob')
-        coverBlob = (await compressCoverToWebp(raw)) ?? raw
+        const inferredType =
+          declaredType ||
+          (fullCoverPath.toLowerCase().endsWith('.svg')
+            ? 'image/svg+xml'
+            : fullCoverPath.toLowerCase().endsWith('.png')
+              ? 'image/png'
+              : fullCoverPath.toLowerCase().endsWith('.webp')
+                ? 'image/webp'
+                : 'image/jpeg')
+        const typedRaw = raw.type ? raw : new Blob([raw], { type: inferredType })
+        const webp = await compressCoverToWebp(typedRaw)
+        // Only fall back to the raw blob for raster formats; untyped/SVG blobs fail in Storage uploads.
+        coverBlob = webp ?? (inferredType === 'image/svg+xml' ? null : typedRaw)
       }
     }
 

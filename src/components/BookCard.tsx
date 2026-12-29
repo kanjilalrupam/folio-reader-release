@@ -50,6 +50,8 @@ export function BookCard({
   onDelete,
 }: BookCardProps) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null)
+  const showCover = Boolean(book.coverUrl && failedCoverUrl !== book.coverUrl)
   const pct = Math.round(book.progress.fraction * 100)
   const isUploader = book.uploadedBy === currentUid || currentUid === 'local-guest'
 
@@ -182,8 +184,13 @@ export function BookCard({
         className="group flex cursor-pointer items-center gap-4 rounded-2xl border border-paper-200/80 bg-white p-3 transition hover:border-paper-300 hover:shadow-md"
       >
         <div className="h-20 w-14 flex-shrink-0 overflow-hidden rounded-lg bg-paper-200 shadow-sm">
-          {book.coverUrl ? (
-            <img src={book.coverUrl} alt={book.title} className="h-full w-full object-cover" />
+          {showCover ? (
+            <img
+              src={book.coverUrl!}
+              alt={book.title}
+              onError={() => setFailedCoverUrl(book.coverUrl ?? null)}
+              className="h-full w-full object-cover"
+            />
           ) : (
             <div
               className={`flex h-full w-full items-center justify-center bg-gradient-to-br p-1 text-center text-[9px] font-semibold text-white/90 ${getCoverGradient(book.id)}`}
@@ -247,10 +254,11 @@ export function BookCard({
       className="group relative flex cursor-pointer flex-col rounded-2xl border border-paper-200/70 bg-white p-2.5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-paper-300 hover:shadow-lg"
     >
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-paper-100">
-        {book.coverUrl ? (
+        {showCover ? (
           <img
-            src={book.coverUrl}
+            src={book.coverUrl!}
             alt={book.title}
+            onError={() => setFailedCoverUrl(book.coverUrl ?? null)}
             className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
             loading="lazy"
           />
