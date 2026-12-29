@@ -1,8 +1,13 @@
 import type { BookFormat } from '../types'
 import { makeTextEpub } from './textEpub.ts'
 import { publisherBooks, type PublisherBook } from './publisherBooks.ts'
+import { downloadStandardEpub, type StandardBook } from './standardEbooks.ts'
 
-export type StoreBook = GutenbergBook | PublisherBook
+export type StoreBook = GutenbergBook | PublisherBook | StandardBook
+
+export function isStandardBook(book: StoreBook): book is StandardBook {
+  return 'source' in book && book.source === 'standard'
+}
 
 interface GutenbergBook {
   id: string
@@ -59,6 +64,7 @@ export function editionKey(book: StoreBook, format: BookFormat) {
 
 export function knownFormats(book: StoreBook): BookFormat[] | undefined {
   if ('assets' in book) return Object.keys(book.assets) as BookFormat[]
+  if (isStandardBook(book)) return ['epub']
   if (['1342', '11', '158', '141', '161'].includes(book.id)) return ['epub', 'pdf']
   if (classics.some((pick) => pick.id === book.id)) return ['epub']
   return undefined
@@ -166,6 +172,7 @@ async function getRecord(book: GutenbergBook, signal: AbortSignal) {
 
 export async function discoverFormats(book: StoreBook, signal: AbortSignal): Promise<BookFormat[]> {
   if ('assets' in book) return Object.keys(book.assets) as BookFormat[]
+  if (isStandardBook(book)) return ['epub']
   const record = await getRecord(book, signal)
   const formats: BookFormat[] = []
   if (record.texts.length) formats.push('epub')
@@ -185,6 +192,10 @@ async function nativeFile(url: string, format: BookFormat, signal: AbortSignal, 
 
 export async function downloadEdition(book: StoreBook, signal: AbortSignal, format: BookFormat = 'epub') {
   const type = format === 'pdf' ? 'application/pdf' : 'application/epub+zip'
+  if (isStandardBook(book)) {
+    if (format !== 'epub') throw new Error('Standard Ebooks offers EPUB editions only.')
+    return downloadStandardEpub(book, signal)
+  }
   if ('assets' in book) {
     const asset = book.assets[format]
     if (!asset) throw new Error('This edition is unavailable in that format.')
